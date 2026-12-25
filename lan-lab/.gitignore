@@ -1,4 +1,7 @@
 profiles.json
+profiles-*.json
+profiles-*.json.tmp
+*.blend1
 profiles.json.tmp
 expanded/audio/*.dat
 expanded/audio/*afd2512c375e.wav

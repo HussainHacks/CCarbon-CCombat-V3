@@ -1,5 +1,7 @@
 # Veylburn Circuit flight study
 
+Historical measurements from the prior lab. The current [upgrade report](UPGRADE.md) supersedes these figures. The slider now compares the prior lab with the Blender release.
+
 [Drag the divider in four matched views](evidence/compare.html) or open the individual PNGs. The fifth option isolates the intermediate exhaust occlusion problem. All pictures are renders from the lab.
 
 ## Reference boundaries
@@ -19,7 +21,7 @@ All mesh sections, vehicle proportions, light shapes, turbine design, industrial
 
 Use the commands in [README](README.md). All 28 [tests](evidence/tests.txt) passed, including deployment, compression, wraparound banking at three frame rates, recoil, collision clearance, CTF drops and firing restrictions, garage restart, sound scheduling across reload and stale audio on mute, visibility and rejoin. Audio scheduling uses a simulated clock. Browser join reported audio ready with mute enabled. Speaker fidelity and latency were not measured.
 
-Run `node bench.mjs` on loopback only. Open `http://127.0.0.1:8398/bench?review=Old&speed` then change Old to New. Wait for each report before navigating. This rewrites corresponding captures in evidence. The fixed-camera pass composites the game and HUD canvases at 1280 × 720, High, fixed light time, pose and lens. Scene 0 is the menu display without its form. Scene 1 is ground travel, 2 is Tidecross flight and 3 is Sunbreak flight. Live camera changes are excluded from the stills. Old uses the frozen prior WebGL modules under previous. Body is the intermediate vehicle stage. The earlier stage0 through stage10 series covers the preceding Canvas-to-WebGL upgrade.
+Run `node bench.mjs` on loopback only. Open `http://127.0.0.1:8599/bench?review=Old&speed` then change Old to Fleet. Wait for each report before navigating. This rewrites corresponding captures in evidence. The fixed-camera pass composites the game and HUD canvases at 1280 × 720, High, fixed light time, pose and lens. Scene 0 is the menu display without its form. Scene 1 is ground travel, 2 is Tidecross flight and 3 is Sunbreak flight. Live camera changes are excluded from the stills. Old uses the frozen prior WebGL modules under previous. Body is the intermediate vehicle stage. The earlier stage0 through stage10 series covers the preceding Canvas-to-WebGL upgrade.
 
 Single-view scripted flight used four cars, a sinusoidal heading and altitude, an 8-second interval per preset and 1.5 seconds of warmup. Frame rate is the reciprocal of mean animation-frame interval. This is a short observation on one shared PC without controlled background load. It cannot isolate a causal speedup.
 

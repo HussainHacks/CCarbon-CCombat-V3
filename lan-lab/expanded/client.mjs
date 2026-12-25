@@ -1,3 +1,4 @@
+import {adapt,preset} from './display.mjs'
 import {render} from './render.mjs'
 import {drawJoin} from './qr.mjs'
 import {Motion} from './motion.mjs'
@@ -19,11 +20,12 @@ for(let [id,list] of [['mode',modes],['map',maps]])for(let s of list)$(id).add(n
 const ui={slot:0,x:innerWidth/2,y:innerHeight/2}
 const hud=document.querySelector('canvas[aria-label="Arena"]')
 let received=0,delay=0,bail=false
-ui.quality=1
+preset(ui)
 $('quality').onchange=()=>{
- ui.quality=$('quality').selectedIndex
+ preset(ui,$('quality').value)
  if(!p)render(null,null,ui)
 }
+$('frame').onchange=()=>{ui.frame=$('frame').selectedIndex;if(!p)render(null,null,ui)}
 $('address').onchange=()=>drawJoin($('invite'),$('address').value)
 async function invite(){
  $('share').hidden=true
@@ -102,9 +104,12 @@ function menu(show){
  $('limit').value=state.limit
  $('rules').selectedIndex=state.career?1:0
 }
+let socket,sendTimer,retryTimer
 function disconnect(e){
+ generation++;clearInterval(sendTimer);clearTimeout(retryTimer)
+ socket?.close();socket=null
  silence()
- generation++;clear();session=p=state=null
+ clear();session=p=state=null
  $('home').hidden=false;$('menu').hidden=true;$('error').textContent=e.message
  render(null,null,ui)
  garage()
@@ -112,34 +117,69 @@ function disconnect(e){
 function controls(){
  return {w:keys.KeyW,s:keys.KeyS,a:keys.KeyA,d:keys.KeyD,fly:keys.Space&&!ui.flight,hold:ui.flight,brake:keys.ControlLeft||keys.ControlRight||keys.KeyB}
 }
-async function poll(n){
+function connect(n,attempt=0){
  if(n!==generation)return
- try{
-  let fire=click||keys.Mouse,alt=altClick||keys.KeyE,mine=mineClick||keys.KeyM
-  click=altClick=mineClick=false
-  const sent=performance.now(),leaveCar=bail
-  bail=false
-  let next=await post('play',{compact:true,input:{...controls(),release:keys.KeyR,bail:leaveCar,
-   fire:ui.slot?alt:fire,alt:ui.slot?fire:alt,mine,...aim}})
-  if(n!==generation)return
-  received=performance.now();delay=(received-sent)*.0005
-  next.shots=next.traces.map(([x,y,z,g,owner,life])=>({x,y,z,g,owner,life}))
+ const ws=socket=new WebSocket('ws://'+location.host+'/stream')
+ ws.binaryType='arraybuffer'
+ const gzip=typeof DecompressionStream==='function'
+ let lastPacket=performance.now()
+ const timeout=setTimeout(()=>ws.close(),3500)
+ function send(){
+  if(!document.hidden&&performance.now()-lastPacket>4000)return ws.close()
+  if(n!==generation||ws!==socket||ws.readyState!==1||ws.bufferedAmount>4096)return
+  const fire=click||keys.Mouse,alt=altClick||keys.KeyE,mine=mineClick||keys.KeyM
+  ws.send(JSON.stringify({gzip,key:session.key,sent:performance.now(),input:{
+   ...controls(),release:keys.KeyR,bail,fire:ui.slot?alt:fire,alt:ui.slot?fire:alt,mine,...aim}}))
+  click=altClick=mineClick=bail=false
+ }
+ ws.onopen=()=>{if(n!==generation)return ws.close();send();sendTimer=setInterval(send,25)}
+ let decoding=false,queued
+ ws.onmessage=async e=>{
+  if(decoding){queued=e;return}
+  decoding=true
+  try{
+   do{
+    const data=e.data
+    if(typeof data==='string')receive(JSON.parse(data))
+    else{
+     const header=new DataView(data)
+     const stream=new Blob([new Uint8Array(data,16)]).stream().pipeThrough(new DecompressionStream('gzip'))
+     const next=await new Response(stream).json()
+     next.echo=header.getFloat64(0,true)
+     const wallet=header.getFloat64(8,true);next.wallet=wallet<0?null:wallet
+     receive(next)
+    }
+    e=queued;queued=null
+   }while(e)
+  }catch(err){console.error(err);ws.close()}finally{decoding=false}
+ }
+ function receive(next){
+  if(n!==generation||ws!==socket)return
+  lastPacket=performance.now();clearTimeout(timeout);attempt=0
+  received=performance.now();delay=Math.min(.06,Math.max(0,(received-next.echo)*.0005))
+  next.shots=next.traces.map(([x,y,z,g,owner,life,a,b])=>({x,y,z,g,owner,life,a,b}))
   if(state&&state.round!==next.round)clear()
-  let first=!state
+  const first=!state
   state=next;p=state.players.find(q=>q.id===session.id)
   mix(state,p)
   if(p.dead)ui.flight=false
   if(first)hud.focus()
   if(first&&session.id===state.host){menu(true);$('bots').value=3}
-  setTimeout(()=>poll(n),32)
- }catch(e){if(n===generation)disconnect(e)}
+ }
+ ws.onclose=()=>{
+  clearTimeout(timeout)
+  if(n!==generation||ws!==socket)return
+  clearInterval(sendTimer);silence();clear()
+  if(attempt>=4)return disconnect(Error('Lost connection. Enter again.'))
+  retryTimer=setTimeout(()=>connect(n,attempt+1),250*(attempt+1))
+ }
 }
 $('join').onsubmit=async e=>{
  sound()
  e.preventDefault();$('enter').disabled=true
  try{
   session=await post('join',{account,item:$('item').selectedIndex,name:$('pilot').value,frame:$('frame').selectedIndex,primary:$('primary').selectedIndex,secondary:$('secondary').selectedIndex,kit:$('kit').selectedIndex,armor:$('armor').selectedIndex})
-  $('home').hidden=true;ui.slot=0;poll(++generation)
+  startTime=frames=cost=0;$('home').hidden=true;ui.slot=0;connect(++generation)
  }catch(e){disconnect(e)}finally{$('enter').disabled=false}
 }
 $('menu').onsubmit=async e=>{
@@ -147,7 +187,7 @@ $('menu').onsubmit=async e=>{
  try{await post('setup',{career:$('rules').selectedIndex===1,mode:$('mode').selectedIndex,map:$('map').selectedIndex,bots:+$('bots').value,limit:+$('limit').value});menu(false)}catch(e){disconnect(e)}
 }
 $('back').onclick=()=>menu(false)
-$('exit').onclick=async()=>{try{await post('leave')}finally{disconnect({message:''})}}
+$('exit').onclick=()=>{post('leave').catch(()=>{});disconnect({message:''})}
 onpagehide=()=>{if(session)fetch('/leave',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify(session)})}
 onkeydown=e=>{
  if(!p)return
@@ -174,7 +214,7 @@ onblur=clear
 onmousemove=e=>{ui.x=e.clientX;ui.y=e.clientY}
 onmousedown=e=>{if(p&&$('menu').hidden&&e.target.tagName==='CANVAS'&&e.button===0)keys.Mouse=click=true}
 onmouseup=()=>keys.Mouse=false
-onresize=()=>{if(!p)render(null,null,ui)}
+onresize=()=>{ui.x=innerWidth/2;ui.y=innerHeight/2;if(!p)render(null,null,ui)}
 let lastFrame=0,frames=0,startTime=0,cost=0
 function draw(now=0){
  if(p){
@@ -183,8 +223,11 @@ function draw(now=0){
   let view=motion.sample(state,(now-lastFrame)/1000,p.id,controls(),(before-received)/1000+delay)
   aim=render(view,view.players.find(q=>q.id===p.id),ui)
   frames++;cost+=performance.now()-before
+  if(!startTime){startTime=now;frames=cost=0}
   if(now-startTime>=1000){
-   ui.stats=Math.round(frames*1000/(now-startTime))+' FPS · '+(cost/frames).toFixed(1)+' ms draw'
+   if(!document.hidden&&now-startTime<1500)adapt(ui,frames*1000/(now-startTime))
+   ui.mode=(socket?.readyState===1?'WS':'Retry')+' · '+(ui.backend||'Canvas')+' · '+['Low','Med','High'][ui.quality]+' '+Math.round(ui.scale*100)+'%'
+   ui.stats=Math.round(frames*1000/(now-startTime))+' FPS · '+(cost/frames).toFixed(1)+' ms · '+ui.mode
    cost=frames=0;startTime=now
   }
  }

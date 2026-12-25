@@ -1,5 +1,7 @@
 import {sin,cos,atan2,hypot,terrain,layout,base,dist,clamp,modes,maps,guns,water,items,bounds,ceiling} from './arena.mjs'
 import {obstruction} from './arena.mjs'
+import {fleet} from './fleet.mjs'
+import {metrics} from './display.mjs'
 import {initGPU} from './gpu.mjs'
 const c=document.querySelector('canvas'),g=c.getContext('2d')
 let gpu,kind=0
@@ -115,8 +117,10 @@ function car(o,color,map){
  // At long range use a low triangle-count silhouette, including deployed pods.
  if(range>58){
   kind=4
-  box(o,0,-.64,0,1.57,.99,2.64,color,color,color,.91)
-  box(o,0,.35,0,1.09,.72,1.64,'#122536','#122536',color,.63)
+  shell(o,[[-2.61,1.22,-.55,.24],[-1.52,1.62,-.64,.39],[1.45,1.52,-.61,.34],[2.64,1.15,-.39,-.02]],color)
+  kind=7
+  shell(o,[[-1.79,1,.28,.37],[-.53,.89,.3,1.03],[.37,.83,.33,.95],[1.56,1,.31,.38]],'#122536')
+  kind=4
   box(o,0,1,0,.39,.46,.68,'#8395a2')
   for(let i of [-1,1])for(let j of [-1,1]){
    let x=i*(o.air?2:1.42),z=j*1.57
@@ -129,8 +133,11 @@ function car(o,color,map){
   const floor=terrain(map,o.x,o.z)
   face([[-2,-3],[2,-3],[2,3],[-2,3]].map(([x,z])=>{let v=local(o,x,0,z);v[1]=floor+.08;return v}),'#10212c99',1)
  }
+ const model=gpu&&fleet&&range<42?fleet[o.frame??0]:null
  const heavy=o.frame===2,roof=heavy?1.24:o.frame===1?.87:1.07
  kind=5
+ if(model)gpu.hull(model,o,color)
+ else{
  shell(o,[[-2.74,1.12,-.65,-.19],[-2.22,1.54,-.79,.1],[1.92,1.48,-.75,.08],[2.78,1.26,-.56,-.35]],'#202531')
  kind=4
  shell(o,[[-2.63,1.29,-.39,.22],[-2.22,1.63,-.42,.36],[-1.4,1.62,-.43,.43],[.39,1.42,-.41,.41],[1.74,1.55,-.39,.24],[2.61,1.32,-.46,.02],[2.76,1.05,-.42,-.2]],color)
@@ -138,6 +145,7 @@ function car(o,color,map){
  shell(o,[[-1.96,1.12,.26,.36],[-.89,1.05,.31,roof-.09],[-.49,1.01,.32,roof],[.38,.98,.31,roof-.04],[1.57,1.08,.2,.3]],'#102436')
  kind=4
  shell(o,[[-.98,.71,roof-.17,roof-.09],[-.61,.84,roof-.14,roof+.055],[.38,.8,roof-.12,roof+.02],[.55,.74,roof-.18,roof-.1]],color)
+ }
  kind=5
  box(o,0,-.39,-2.645,1.25,.49,.045,'#090f1b','#152433','#293748',.96)
  for(let i of [-1,1]){
@@ -145,7 +153,7 @@ function car(o,color,map){
    wheel(o,i,j,close)
    kind=4
    let z=1.57*j
-   shell(o,[[z-.97,.26,-.1,.13],[z-.57,.41,-.05,.4],[z,.43,.07,.5],[z+.55,.4,-.05,.37],[z+.97,.25,-.19,.09]],color,i*1.33)
+   if(!model)shell(o,[[z-.97,.26,-.1,.13],[z-.57,.41,-.05,.4],[z,.43,.07,.5],[z+.55,.4,-.05,.37],[z+.97,.25,-.19,.09]],color,i*1.33)
    if(o.deploy>.1){kind=6;box(o,i*1.62,-.42,z,.38,.19,.17,'#8a9da8')}
   }
   kind=5
@@ -161,7 +169,7 @@ function car(o,color,map){
   if(close){
    kind=5
    for(let k=0;k<4;k++)box(o,i*(.11+k*.22),-.78,-2.69,.022,.26,.17,'#121a23')
-   for(let k=0;k<4;k++)box(o,i*.64,.32+k*.062,-2.01+k*.11,.38,.038,.053,'#1d2633','#192333','#334859')
+   if(!model)for(let k=0;k<4;k++)box(o,i*.64,.32+k*.062,-2.01+k*.11,.38,.038,.053,'#1d2633','#192333','#334859')
    box(o,i*1.11,.24,-2.32,.053,.37,.15,'#131a21')
   }
  }
@@ -1246,10 +1254,12 @@ function sky(map){
  for(let i=0;i<65;i++)rect((i*173)%W,Y+3+i*i*.045,15+i,1,'#86e7df70')
 }
 export function render(state,p,ui){
- if(c.width!==innerWidth||c.height!==innerHeight){c.width=innerWidth;c.height=innerHeight}
- W=c.width;H=c.height
+ W=innerWidth;H=innerHeight
+ const screen=metrics(W,H,window.devicePixelRatio||1)
+ if(c.width!==screen.width||c.height!==screen.height){c.width=screen.width;c.height=screen.height}
+ g.setTransform(c.width/W,0,0,c.height/H,0,0)
  let demo=!p,map=state?.map||0
- if(demo)p={x:0,y:1.2,z:0,yaw:-.84,team:0}
+ if(demo)p={frame:ui.frame??0,x:0,y:1.2,z:0,yaw:-.84,team:0}
  stamp=ui.stamp??performance.now();vents=[]
  let a=demo?0:ui.fixed||ui.scope?p.yaw:p.viewYaw??p.yaw
  C=cos(a);S=sin(a);X=W*(demo?.71:.5);Y=H*(demo?.39:ui.scope?.46:.31)
@@ -1439,18 +1449,29 @@ export function render(state,p,ui){
   let edge='rgba(255,48,68,'+clamp(p.hurt*1.6,0,.45)+')'
   rect(0,0,W,8,edge);rect(0,H-8,W,8,edge);rect(0,0,8,H,edge);rect(W-8,0,8,H,edge)
  }
+ g.save()
+ const screenW=W,screenH=H
+ g.scale(screen.scale,screen.scale);W/=screen.scale;H/=screen.scale
  const mid=W/2,t=Math.max(0,Math.ceil(state.time))
  rect(mid-126,0,252,69)
  label(state.mode===3?'FREEPLAY':Math.floor(t/60)+':'+String(t%60).padStart(2,'0'),mid,31,25)
  label(p.team?'RED '+state.scores[1]+'  '+(state.mode===2?'CTF':'TDM')+'  BLUE '+state.scores[2]:state.mode===3?'UNTIMED':modes[state.mode]+'  /  '+p.k+' KOs',mid,54,14,'#82ffdc')
+ if(!screen.small){
  rect(12,10,224,68,'#061523c4')
  label(maps[map].toUpperCase(),20,29,16,'white','left')
  label('ESC  MENU    TAB  SCORES',20,50,12,'white','left')
  label((state.career?'CAREER':'OPEN')+'  •  '+(state.wallet??0)+' cr',20,70,12,'#adffdf','left')
- label(ui.stats||'',W-16,54,12,'white','right')
- if(!ui.tab&&!state.end)for(let [index,event] of (state.feed||[]).slice(0,4).entries()){
+ }
+ if(screen.small){
+  label(maps[map].toUpperCase(),10,19,13,'white','left')
+  label('ESC  SETTINGS',10,38,12,'white','left')
+  label((ui.stats||'').split(' · ')[0],W-10,20,13,'white','right')
+  label((state.wallet??0)+' cr',W-10,38,12,'#adffdf','right')
+ }else label(ui.stats||'',W-12,56,screen.compact?10:11,'white','right')
+ if(!ui.tab&&!state.end)for(let [index,event] of (state.feed||[]).slice(0,screen.small?2:4).entries()){
+  g.save();if(screen.small)g.translate(0,65)
   rect(W-256,66+index*22,240,19,'#061523b8')
-  label(event.text,W-22,80+index*22,12,'#ffe0a3','right')
+  label(event.text,W-22,80+index*22,Math.min(12,358/event.text.length),'#ffe0a3','right');g.restore()
  }
  if(!ui.tab&&!state.end){
   let banner=p.hook?'TETHER • R RELEASE':p.stun?'SYSTEMS DISABLED':p.charge?'CHARGE '+Math.round(p.charge/1.1*100)+'%':p.barrier?'BARRIER':state.mode===2?(state.flags.includes(p.id)?'WEAPONS LOCKED':state.drops[p.team]?'RECOVER YOUR FLAG':state.flags[p.team]?'STOP THE CARRIER':'STEAL THE ENEMY FLAG'):''
@@ -1482,17 +1503,19 @@ export function render(state,p,ui){
  label('M  '+items[p.item]+' '+(p.mine?Math.ceil(p.mine)+'s':'✓'),24,H-127,13,'#ffc487','left')
  if(!ui.tab&&!state.end){
   let tags=[ui.flight?'FLIGHT LOCK':p.air?'AIR':'',p.y>=ceiling(map)-1.5&&p.air?'CEILING':'',ui.scope?'ZOOM':'',p.shield?'SHIELD':'',p.boost?'BOOST':'',p.drone?'SUPPORT':'',state.flags.includes(p.id)?'FLAG • RETURN HOME':''].filter(Boolean).join('   ')
-  if(tags){rect(mid-170,74,340,22,'#061523b8');label(tags,mid,90,15,'#fff')}
+  if(tags){rect(mid-130,74,260,22,'#061523b8');label(tags,mid,90,Math.min(15,411/tags.length),'#fff')}
  }
- if(p.dead)label((p.bail?'BAILED OUT • REDEPLOY  ':'RESPAWN  ')+Math.ceil(p.dead),mid,H*.4,30)
+ if(p.dead&&!ui.tab&&!state.end)label((p.bail?'BAILED OUT • REDEPLOY  ':'RESPAWN  ')+Math.ceil(p.dead),mid,H*.4,30)
  if(ui.tab||state.end){
-  let list=[...state.players].sort((a,b)=>b.k-a.k),line=Math.min(24,(H-170)/list.length),sw=Math.min(480,W-32)
+  rect(0,72,W,H-72,'#041320f5')
+  let list=[...state.players].sort((a,b)=>b.k-a.k),line=Math.min(24,(H-176)/list.length),sw=Math.min(480,W-32)
   rect(mid-sw/2,84,sw,84+line*list.length)
   let result=p.team?(state.scores[1]===state.scores[2]?'Draw':state.scores[1]>state.scores[2]?'Red wins':'Blue wins'):list[1]?.k===list[0].k?'Draw':list[0].name+' wins'
   label(state.end?result+' • restart '+Math.ceil(state.end):modes[state.mode]+'  /  '+state.limit,mid,114,19)
   label('PILOT                KO   OUT   CREDITS',mid,142)
   list.forEach((q,i)=>label((q.name+(q.bot?' CPU':'')).padEnd(20)+String(q.k).padStart(3)+String(q.d).padStart(6)+String(q.credits).padStart(10),mid,164+i*line,14,colors[q.team]||'white'))
  }
+ W=screenW;H=screenH;g.restore()
  return aim
 }
 

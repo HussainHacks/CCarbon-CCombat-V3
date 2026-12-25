@@ -22,7 +22,7 @@ game.on('request',async(req,res)=>{
  if(route==='/fixture'){res.end(JSON.stringify(m.snapshot()));return}
  if(route==='/original.mjs'){res.setHeader('Content-Type','text/javascript');res.end(readFileSync('benchmark-original.mjs'));return}
  if(route.startsWith('/capture/')){
-  if(req.headers.origin!=='http://127.0.0.1:8398'||!/^\/capture\/(?:stage(?:Old|New)[0-3]|speed(?:Old|New)|stage(?:[0-9]|10)|(?:desktop|inapp)-(?:before|after))$/.test(route)){res.writeHead(403);res.end();return}
+  if(req.headers.origin!=='http://127.0.0.1:8599'||!/^\/capture\/(?:stage(?:Old|New|Fleet)[0-3]|speed(?:Old|New|Fleet)|stage(?:[0-9]|10)|(?:desktop|inapp)-(?:before|after))$/.test(route)){res.writeHead(403);res.end();return}
   let bytes=[],size=0
   for await(const b of req){size+=b.length;if(size>6000000){res.writeHead(413);res.end();return}bytes.push(b)}
   const data=Buffer.concat(bytes),png=route.includes('stage')
@@ -34,6 +34,6 @@ game.on('request',async(req,res)=>{
  }
  handle(req,res)
 })
-game.listen(8398,'127.0.0.1',()=>console.log('Test harness http://127.0.0.1:8398/bench'))
+game.listen(8599,'127.0.0.1',()=>console.log('Test harness http://127.0.0.1:8599/bench'))
 
 

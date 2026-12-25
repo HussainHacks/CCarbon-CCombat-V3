@@ -1,3 +1,4 @@
+import {attach} from './stream.mjs'
 import http from 'node:http'
 import {randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
@@ -29,8 +30,8 @@ export function createHost(path,lan=false){
   garage.dirty=true
  })
  const cache=new Map()
- function leave(key,p){game.remove(p.id);users.delete(key);profiles.delete(p.id);cache.clear()}
- const assets=new Map(["/","/client.mjs","/arena.mjs","/render.mjs","/motion.mjs","/sound.mjs","/gpu.mjs","/shaders.mjs","/qr.mjs"].map(route=>[route,readFileSync(new URL("./expanded/"+(route==="/"?"index.html":route.slice(1)),import.meta.url))]))
+ function leave(key,p){users.get(key)?.socket?.destroy();game.remove(p.id);users.delete(key);profiles.delete(p.id);cache.clear()}
+ const assets=new Map(["/","/client.mjs","/arena.mjs","/render.mjs","/motion.mjs","/sound.mjs","/fleet.glb","/fleet.mjs","/display.mjs","/gpu.mjs","/shaders.mjs","/qr.mjs"].map(route=>[route,readFileSync(new URL("./expanded/"+(route==="/"?"index.html":route.slice(1)),import.meta.url))]))
  for(let [key,file] of Object.entries({engine:'3s-6a3032440a78',jet:'4s-4a49bf6589f9',shot:'1s-bbf6267015d0',impact:'1s-112aec0f69d6',blast:'3s-2458e3fe32c6'})){
   assets.set('/'+key+'.wav',readFileSync(new URL('./expanded/audio/music-'+file+'.wav',import.meta.url)))
  }
@@ -40,7 +41,7 @@ export function createHost(path,lan=false){
   try{
    if(req.method==='GET'&&assets.has(req.url)){
     let data=assets.get(req.url)
-    res.writeHead(200,{'Content-Type':req.url==='/'?'text/html; charset=utf-8':req.url.endsWith('.wav')?'audio/wav':'text/javascript'});return res.end(data)
+    res.writeHead(200,{'Content-Type':req.url==='/'?'text/html; charset=utf-8':req.url.endsWith('.glb')?'model/gltf-binary':req.url.endsWith('.wav')?'audio/wav':'text/javascript'});return res.end(data)
    }
    if(req.method!=='POST'||req.headers['content-type']!=='application/json'||(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host))return send(403,'Invalid request')
    let data=''
@@ -61,7 +62,7 @@ export function createHost(path,lan=false){
     let p=game.add(o,false,account),key=randomUUID()
     cache.clear()
     profiles.set(p.id,account)
-    users.set(key,{p,last:Date.now()})
+    users.set(key,{p,last:Date.now(),wallet:()=>account?.balance??null})
     return send(200,{key,id:p.id})
    }
    let user=users.get(o.key)
@@ -79,27 +80,30 @@ export function createHost(path,lan=false){
    }else if(req.url==='/play')p.u=o.input||{}
    else return send(404,'Unknown')
    // Serialize only the public portion once per simulation tick.
-   const compact=o.compact===true
-   if(!cache.has(compact)){
-    const data=game.snapshot()
-    if(compact){
-     data.traces=data.shots.map(s=>[s.x,s.y,s.z,s.g,s.owner,s.life])
-     delete data.shots
-    }
-    cache.set(compact,JSON.stringify(data,(_,v)=>typeof v==='number'?Math.round(v*1000)/1000:v).slice(0,-1))
-   }
-   const shared=cache.get(compact)
+   const shared=snapshot(o.compact===true)
    res.writeHead(200,{'Content-Type':'application/json'})
    res.end(shared+',"wallet":'+JSON.stringify(profiles.get(p.id)?.balance??null)+'}')
   }catch(e){send(400,e.message==='Arena full'?e.message:'Invalid data')}
  })
+ function snapshot(compact){
+  if(!cache.has(compact)){
+   const data=game.snapshot()
+   if(compact){
+    data.traces=data.shots.map(s=>[s.x,s.y,s.z,s.g,s.owner,s.life,s.a,s.b])
+    delete data.shots
+   }
+   cache.set(compact,JSON.stringify(data,(_,v)=>typeof v==='number'?Math.round(v*1000)/1000:v).slice(0,-1))
+  }
+  return cache.get(compact)
+ }
+ const broadcast=attach(server,users,snapshot)
  const advance=makeClock(game)
  let timer=setInterval(()=>{
   for(let [key,{p,last}] of users){
    if(Date.now()-last>500)p.u={}
    if(Date.now()-last>15000)leave(key,p)
   }
-  if(advance(performance.now()))cache.clear()
+  if(advance(performance.now())){cache.clear();broadcast()}
  },10)
  function save(){try{garage.save()}catch(e){console.error('Could not save garage:',e.message)}}
  const saver=setInterval(save,1000)
@@ -107,8 +111,8 @@ export function createHost(path,lan=false){
  return server
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- let lan=process.argv.includes('--lan'),port=Number(process.env.PORT||8383)
- const server=createHost(fileURLToPath(new URL('profiles.json',import.meta.url)),lan)
+ let lan=process.argv.includes('--lan'),port=Number(process.env.PORT||8585)
+ const server=createHost(fileURLToPath(new URL('profiles-'+port+'.json',import.meta.url)),lan)
  server.listen(port,lan?'0.0.0.0':'127.0.0.1',()=>{
   console.log('Play here: http://127.0.0.1:'+port)
   if(lan)for(let n of Object.values(networkInterfaces()).flat())if(n.family==='IPv4'&&!n.internal)console.log('Possible LAN address: http://'+n.address+':'+port)

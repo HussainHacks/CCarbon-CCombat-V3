@@ -115,7 +115,9 @@ void main(){
    color=mix(mix(rock,sand,smoothstep(.22,.78,field)),vec3(.052,.068,.079),road);
    if(abs(abs(uv.x)-5.25)<.095&&grain>.28)color=vec3(.83,.57,.21);
    if(abs(uv.x)<.09&&mod(uv.y,6.)<3.)color=vec3(.79,.73,.6);
-   color*=.48+tex.b*.68+grain*.39;
+   float flecks=texture(detail,uv*.32+vec2(.17,.73)).a;
+   color*=.43+tex.b*.58+grain*.37+flecks*.18;
+   rough=mix(.54,.97,clamp(.9*flecks+.2*field,0.,1.));
   }
  }else if(mat==3){
   vec2 seam=abs(fract(uv/vec2(3.,5.))-.5);
@@ -164,7 +166,7 @@ void main(){
  if(stage>=4){
   if((mat==1||mat==2)&&quality>0)ao*=ambient(world);
   if(mat==3||mat==8)ao*=.55+.45*smoothstep(0.,3.,world.y);
-  if(body)ao*=.72+.28*max(n.y,0.);
+  if(body)ao*=mix(.52,1.,smoothstep(-.65,.42,n.y));
   ao*=.74+.26*tex.a;
  }
  vec3 h=normalize(v+sun);
@@ -184,7 +186,8 @@ void main(){
  if(stage>=6&&body){
   vec3 refl=reflect(-v,n);
   float band=smoothstep(-.05,.14,refl.y)*(1.-smoothstep(.18,.7,refl.y));
-  float fres=pow(1.-nv,3.);
+  float fres=.04+.96*pow(1.-clamp(nv,0.,1.),5.);
+  if(mat==4)lit+=vec3(.28,.5,.75)*fres*(1.-rough);
   if(mat!=5)lit+=vec3(.56,.82,1.)*(fres*.56+band*(mat==7?.38:.105));
   if(mat==7)lit+=vec3(.019,.056,.09)*max(0.,refl.y);
  }
@@ -231,9 +234,9 @@ void main(){
    glow+=max(vec3(0),textureLod(scene,uv+dir*3.,1.).rgb*6.-1.)*.04;
    glow+=max(vec3(0),textureLod(scene,uv+dir*8.,2.).rgb*6.-.78)*.028;
   }
-  x+=glow;
+  x+=glow/(1.+glow*.52);
  }
- x=stage>=9?aces(x*.94):clamp(x,0.,1.);
+ x=stage>=9?aces(max(x,vec3(0.))*.91):clamp(x,0.,1.);
  frag=vec4(mix(x*12.92,1.055*pow(x,vec3(1./2.4))-.055,step(.0031308,x)),1.);
 }`
 

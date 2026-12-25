@@ -399,7 +399,7 @@ export function obstruction(a,b,blocks){
 export function separate(players,blocks,map){
  const push=(p,x,z)=>{
   let next={x:clamp(p.x+x,-bounds(map),bounds(map)),z:clamp(p.z+z,-bounds(map),bounds(map)),y:p.y,kit:p.kit}
-  if(blocks.some(b=>blocked(next,b)))return false
+  if(abs(next.x-p.x-x)>.00001||abs(next.z-p.z-z)>.00001||blocks.some(b=>blocked(next,b)))return false
   p.x=next.x;p.z=next.z;p.y=max(p.y,terrain(map,p.x,p.z)+1.2)
   return true
  }
@@ -413,11 +413,22 @@ export function separate(players,blocks,map){
    x=d?x/d:1;z=d?z/d:0
    let half=overlap*.5+.001
    let left=push(a,-x*half,-z*half),right=push(b,x*half,z*half)
-   if(!left)push(b,x*half,z*half)
-   if(!right)push(a,-x*half,-z*half)
+   if(!left&&right)push(b,x*half,z*half)
+   if(!right&&left)push(a,-x*half,-z*half)
+   if(!left&&!right){
+    // In a corner the separation normal can be blocked on both sides.
+    for(let sign of [1,-1]){
+     if(push(b,-z*half*sign,x*half*sign)||push(a,z*half*sign,-x*half*sign))break
+    }
+   }
    if(!pass){
-    if((sin(a.yaw)*x+cos(a.yaw)*z)*a.v>0)a.v*=-.2
-    if((sin(b.yaw)*x+cos(b.yaw)*z)*b.v<0)b.v*=-.2
+    const da=sin(a.yaw)*x+cos(a.yaw)*z,db=sin(b.yaw)*x+cos(b.yaw)*z
+    const closing=da*a.v-db*b.v
+    if(closing>0){
+     const ma=[1,.82,1.42][a.frame]||1,mb=[1,.82,1.42][b.frame]||1
+     const impulse=1.16*closing/(1/ma+1/mb)
+     a.v-=impulse*da/ma;b.v+=impulse*db/mb
+    }
    }
    changed=true
   }

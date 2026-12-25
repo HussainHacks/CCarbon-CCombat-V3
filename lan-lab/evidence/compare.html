@@ -9,7 +9,7 @@ main{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:8px}img{p
 <main><img id="after" alt="Revised view"><img id="old" alt="Earlier view"><div id="cut"></div></main>
 <footer><b>Before</b><span>Move the divider</span><b>After</b></footer>
 <input id="wipe" aria-label="Percentage showing earlier view" type="range" value="50">
-<p>High · 1280 × 720 · identical scene and camera per pair. The separate view shows an intermediate experiment with overlay jets, before depth testing. Live camera follow and speed zoom are disabled in these stills.</p>
+<p>High · 1280 × 720 · identical scene and camera per pair. The first four options compare the prior lab with the new Blender fleet. The last option shows the earlier exhaust fix. Live camera follow and speed zoom are disabled in these stills.</p>
 <script>
 const $=id=>document.getElementById(id)
 function slide(){let n=$('wipe').value+'%';$('old').style.clipPath='inset(0 '+(100-$('wipe').value)+'% 0 0)';$('cut').style.left=n}
@@ -19,8 +19,8 @@ for(let [i,label] of ['Showroom','Ground','Crossing','Banked flight','Jet occlus
  b.textContent=label
  b.onclick=()=>{
   for(let x of document.querySelectorAll('button'))x.setAttribute('aria-pressed',String(x===b))
-  $('after').src='stageNew'+Math.min(i,3)+'.png'
-  $('old').src=i===4?'stageBody3.png':'stageOld'+i+'.png'
+  $('after').src=(i===4?'stageNew':'stageFleet')+Math.min(i,3)+'.png'
+  $('old').src=i===4?'stageBody3.png':'stageNew'+i+'.png'
   slide()
  }
  $('views').append(b);if(i===3)b.click()

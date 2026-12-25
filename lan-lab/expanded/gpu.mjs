@@ -48,12 +48,14 @@ function rgb(str){
  }
  return swatches.get(str)
 }
+const surfaces={Satin:[5,'#2a3541'],Glass:[7,'#132837'],Intake:[5,'#0d141c'],Alloy:[6,'#b5c1c9'],Porcelain:[4,'#f6eed6']}
 const lamps=new Set(['#ff335b','#ff5335','#fff7c2','#83ffff','#cefaff','#46dcffaa','#d1ffff','#5feaffbb','#5dffd0','#ffbf3e'])
 const chrome=new Set(['#8395a2','#324256','#95aeb7','#465668','#668197'])
 export function initGPU(hud){
  const c=document.createElement('canvas')
  const g=c.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'})
  if(!g)return null
+ const maxSize=Math.min(g.getParameter(g.MAX_RENDERBUFFER_SIZE),g.getParameter(g.MAX_TEXTURE_SIZE))
  const geo=program(g,vertex,fragment),quad=program(g,flat,screen)
  let data=new Float32Array(7*60000),used=0,staticKey='',staticEnd=0
  const buffer=g.createBuffer()
@@ -105,6 +107,27 @@ export function initGPU(hud){
     data[used++]=p===a||p===u?-1:1;data[used++]=p===a||p===b?0:1;data[used++]=0;data[used++]=10
    }
   },
+  // Transform each indexed GLB vertex once before appending to the shared draw buffer.
+  hull(model,o,paint){
+   const c=Math.cos(o.yaw),s=Math.sin(o.yaw),cr=Math.cos(o.roll||0),sr=Math.sin(o.roll||0)
+   const cp=Math.cos(o.pitch||0),sp=Math.sin(o.pitch||0)
+   for(const part of model){
+    const {coords,indices,material}=part
+    const xyz=part.world??=new Float32Array(coords.length)
+    for(let j=0;j<coords.length;j+=3){
+     const x=coords[j],y=coords[j+1],z=coords[j+2]
+     const u=x*cr-y*sr,v=x*sr+y*cr,w=z*cp-v*sp
+     xyz[j]=o.x+u*c+w*s;xyz[j+1]=o.y+v*cp+z*sp;xyz[j+2]=o.z+w*c-u*s
+    }
+    if(used+indices.length*7>data.length){const next=new Float32Array(data.length*2+indices.length*7);next.set(data);data=next}
+    const [mat,col]=surfaces[material]||[4,paint],tint=rgb(col)
+    for(let i=0;i<indices.length;i++){
+     const j=indices[i]*3
+     data[used++]=xyz[j];data[used++]=xyz[j+1];data[used++]=xyz[j+2]
+     data[used++]=tint[0];data[used++]=tint[1];data[used++]=tint[2];data[used++]=mat
+    }
+   }
+  },
   face(v,color,kind){
    if(color==='#10212c99')return
    let m=lamps.has(color)?9:kind
@@ -122,7 +145,7 @@ export function initGPU(hud){
   },
   draw({vents,W,H,F,X,Y,C,S,eye,ui,cars,blocks,map}){
    const quality=ui.quality??1,stage=ui.stage??10
-   const scale=Math.min(1,[720,1080,1600][quality]/W)
+   const scale=Math.min((ui.scale??1)*(window.devicePixelRatio||1),maxSize/Math.max(W,H))
    const w=Math.max(2,Math.round(W*scale)),h=Math.max(2,Math.round(H*scale))
    if(!scene||w!==c.width||h!==c.height){
     c.width=w;c.height=h;scene?.free();reflection?.free()

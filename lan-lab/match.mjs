@@ -6,6 +6,7 @@ const heading=(a,b)=>atan2(b.x-a.x,b.z-a.z)
 const pitch=(a,b)=>atan2(b.y-a.y,hypot(b.x-a.x,b.z-a.z))
 export class Match{
  constructor(reward=()=>{}){
+  this.navigation=new WeakMap()
   this.reward=reward;this.career=false;this.loadouts=new Map()
   this.players=[];this.seq=0;this.mode=0;this.map=0;this.limit=10;this.host=0;this.round=0
   this.reset()
@@ -96,6 +97,7 @@ export class Match{
   Object.assign(p,{x,z,y:terrain(this.map,x,z)+2,yaw:angle(a+Math.PI),v:0,vy:0,air:false,
    hook:null,charge:0,stun:0,barrier:0,ram:0,safe:0,max:[100,80,135][p.frame],hp:[100,80,135][p.frame],shield:2,dead:0,boost:0,streak:0,mult:1,
    ammo:p.guns.map(g=>clips[g]),cd:[0,0],mine:0,hit:0,hurt:0,assist:{},drone:0,lock:0})
+  this.navigation.delete(p)
   p.fired=[0,0];p.life=(p.life||0)+1;p.bail=0
  }
  enemy(p,q){return p.id!==q.id&&!q.dead&&(!this.team||p.team!==q.team)}
@@ -107,6 +109,20 @@ export class Match{
   if(!goal)return {}
   let hit=ang=>this.blocks.some(b=>inside(b,{x:p.x+sin(ang)*10,y:p.y,z:p.z+cos(ang)*10},2.2))
   let a=angle(heading(p,goal)-p.yaw),r=dist(p,goal),wave=sin(this.time*1.8+p.id)
+  // Detect lack of progress, including wheels spinning against another vehicle.
+  let nav=this.navigation.get(p)
+  if(!nav){nav={x:p.x,z:p.z,ticks:0,recover:0,sign:p.id%2?1:-1};this.navigation.set(p,nav)}
+  if(++nav.ticks>=36){
+   if(!nav.recover&&r>24&&hypot(p.x-nav.x,p.z-nav.z)<2.4){
+    nav.recover=48;nav.sign=hit(p.yaw+.95)?-1:hit(p.yaw-.95)?1:-nav.sign
+   }
+   nav.x=p.x;nav.z=p.z;nav.ticks=0
+  }
+  if(nav.recover>0){
+   const left=nav.recover--
+   return {s:left>33,w:left<=26,d:left>18&&nav.sign===1,a:left>18&&nav.sign===-1,
+    fly:p.y<36,yaw:q?heading(p,q):p.yaw,pitch:q?pitch(p,q):0}
+  }
   let steer=a
   if(hit(p.yaw))steer=hit(p.yaw+.55)?-.9:.9
   let lead=q?dist(p,q)/140:0

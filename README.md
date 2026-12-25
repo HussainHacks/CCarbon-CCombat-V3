@@ -2,16 +2,40 @@
 
 An original flying-car arena game built with JavaScript and procedural 3D graphics. See [asset provenance and name search](PROVENANCE.md). See [research and limitations](RESEARCH.md). No assets or executable code from the reference game are included.
 
-The live expanded test instance uses [port 8181](http://127.0.0.1:8181). The earlier 8080 MVP is separate. New launches load the expanded client and server together. Each process snapshots its browser assets at startup. Restart that process after editing. Run one expanded host per profile file to avoid concurrent writes.
+![Veylburn Circuit in flight](lan-lab/evidence/stageFleet3.png)
 
-## Launch
+## Current playable build
 
-Use PowerShell in this folder. Node 22 was already installed on the development machine. No package install or build step.
+Use [lan-lab](lan-lab/README.md) for the WebGL 2 build with adaptive quality, Blender vehicles and WebSocket multiplayer. The root server and earlier live hosts remain separate. No build step or package download is required with Node 22.
 
-- For this computer only, run `node server.mjs` and open [the local game](http://127.0.0.1:8080). Use two tabs or two desktop browsers to test. Opening index.html directly cannot start the server.
-- For a trusted private LAN only, stop the local copy with Ctrl+C in its terminal or extract the ZIP to a separate folder and choose a free port with `$env:PORT=8282`. Run `node server.mjs --lan`. This explicitly listens on **all IPv4 interfaces**, including virtual adapters. Join first on the host, then give friends the printed http address matching your shared network. Each guest opens that address in a desktop browser. Loopback addresses only work on the host.
-- No firewall changes are automated. If Windows or a managed network blocks inbound TCP on the chosen port, external play needs your own approval or your administrator's authorization for Node on that private LAN. Public access and router port forwarding are unnecessary. Guest Wi-Fi may isolate devices. Leave existing policies in place if unsure. Anyone who can reach the server can join. HTTP is unencrypted, with no sign-in or lobby password. Stop the process after play.
-- If 8080 times out despite a startup message, check the terminal and try the server in an ordinary desktop terminal. A restricted execution sandbox held the socket but denied loopback during development. If the port is occupied, choose a free port and use that same port in the browser.
+### Solo
+
+From this repository in PowerShell run the following, then open [the local game](http://127.0.0.1:8585/). If it is already running, go directly to the page.
+
+```powershell
+Set-Location lan-lab
+node server.mjs
+```
+
+### LAN party
+
+From a new PowerShell window in the repository on the host PC, use a trusted private network.
+
+```powershell
+Set-Location lan-lab
+$env:PORT=8484
+node server.mjs --lan
+```
+
+Join first at [the host page](http://127.0.0.1:8484/). In match settings select the Wi-Fi address and share the QR or full local address. Guests use a desktop browser with keyboard and mouse. Stop this host with Ctrl+C. LAN mode listens on all IPv4 interfaces. Anyone who can reach it can join. No security or firewall changes are automated. Any exceptions require your own or your administrator’s approval.
+
+[Full controls and garage guide](lan-lab/README.md) · [Performance and known limits](lan-lab/UPGRADE.md) · [Same-camera comparisons](lan-lab/evidence/compare.html)
+
+![Tidecross chase view](lan-lab/evidence/stageFleet2.png)
+
+## Earlier root build reference
+
+The remainder describes the original root version. Use the linked lab guide for current controls and networking.
 
 ## Party flow
 

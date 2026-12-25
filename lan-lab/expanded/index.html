@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CCarbon CCombat V3 • LAN Arena</title>
+<title>Veylburn Circuit • LAN Arena</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#081821;color:white;font:16px Arial,sans-serif}canvas{position:fixed;inset:0;width:100%;height:100%;cursor:crosshair}
 aside,form{position:relative}aside{min-height:100vh;display:flex;align-items:center;padding:5vw;background:linear-gradient(90deg,#041624f7,#041624cf 29%,transparent 68%)}[hidden]{display:none!important}
@@ -14,11 +14,19 @@ label{display:block;margin:10px 0}input,select,button{display:block;width:100%;p
 h1 br{display:block!important}h1{font-size:clamp(38px,6.5vh,66px)}#soundbar{position:fixed;right:12px;top:8px;background:#071929df;padding:5px 10px;align-items:center;border-radius:6px;z-index:5}#soundbar input{width:90px;padding:0;margin:0;accent-color:#ff8045}#mute{background:transparent;color:white;font:12px monospace;padding:5px;margin:0;width:auto}#soundState{font:11px monospace;color:#99e9db}canvas:focus{outline:none}@media(max-width:800px){#soundbar{top:4px}aside{padding-top:44px}}
 #quality{font:12px monospace;padding:5px 24px 5px 8px;margin:0;width:92px}#menu{width:min(460px,94vw)}#invite{display:block;width:165px;margin:8px auto}#share{margin:10px 0;color:#88ffe1}
 @media(max-width:720px){#soundState{display:none}#soundbar{top:auto;bottom:0;right:0}#soundbar input{width:60px}}
-</style>
+#menu{z-index:8}body:has(#menu:not([hidden])) #soundbar{display:none}
+ @media(max-width:1049px){#soundState{display:none}#soundbar{gap:5px;right:6px;top:5px;bottom:auto;padding:4px}#soundbar input{width:62px}}
+ @media(max-width:789px),(max-height:509px){
+ body:has(#home[hidden]) #soundbar{top:auto;right:auto;left:50%;bottom:4px;transform:translateX(-50%);gap:5px;padding:3px 5px}
+ #soundbar input{width:50px}#soundState{display:none}
+ aside{padding-top:52px}
+ }
+ @media(max-width:789px),(max-height:509px){body:has(#home[hidden]) #soundbar{display:none}body:has(#home[hidden]):has(#menu:not([hidden])) #soundbar{display:flex;z-index:9}#menu{max-height:calc(100dvh - 60px);top:calc(50% - 20px)}}
+ </style>
 <canvas tabindex="0" aria-label="Arena"></canvas>
 <aside id="home"><form id="join">
 <small>/// &nbsp; LAN arena  /  flight division</small>
-<h1>CCarbon<br><em>CCombat</em> V3</h1>
+<h1>VEYL<em>BURN</em><br>CIRCUIT</h1>
 <p id="status">Open equipment · first pilot hosts</p>
 <label>Callsign<input id="pilot" placeholder="Pilot" maxlength="14" pattern="[a-zA-Z0-9_ \-]+"></label>
 <label>Chassis<select id="frame"><option>Kestrel · Balanced</option><option>Needle · Lightweight</option><option>Heavy · Armored</option></select></label>
@@ -34,8 +42,8 @@ h1 br{display:block!important}h1{font-size:clamp(38px,6.5vh,66px)}#soundbar{posi
 <button>START NEW ROUND</button></section>
 <p>WASD drive · G bail out · Ctrl brake / hover · Space flight · Shift scope · double-tap to lock · click fire · E alternate · 1 / 2 select · M item · R release · Tab standings</p>
 <div><button type="button" id="back">Resume</button><button type="button" id="exit">Leave</button></div></form>
-<div id="soundbar"><select aria-label="Graphics quality" id="quality"><option>Low</option><option selected>Medium</option><option>High</option></select><span id="soundState">Audio on join</span><input aria-label="Volume" id="volume" type="range" min="0" max="100" value="45"><button id="mute" type="button">Mute</button></div><dialog id="shop"><header><small id="bank"></small><p id="record"></p><p id="notice">Buy equipment for Career rounds. Open rounds include all gear at base stats.</p><button type="button" id="done">Back to loadout</button></header><section id="stock"></section></dialog>
-<script>if(location.protocol==="file:"){document.getElementById("enter").disabled=true;document.getElementById("error").textContent="Run node server.mjs in the project folder, then open http://127.0.0.1:8383"}</script><script type="module" src="client.mjs"></script></html>
+<div id="soundbar"><select aria-label="Graphics quality" id="quality"><option value="auto" selected>Auto</option><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select><span id="soundState">Audio on join</span><input aria-label="Volume" id="volume" type="range" min="0" max="100" value="45"><button id="mute" type="button">Mute</button></div><dialog id="shop"><header><small id="bank"></small><p id="record"></p><p id="notice">Buy equipment for Career rounds. Open rounds include all gear at base stats.</p><button type="button" id="done">Back to loadout</button></header><section id="stock"></section></dialog>
+<script>if(location.protocol==="file:"){document.getElementById("enter").disabled=true;document.getElementById("error").textContent="Run node server.mjs in the project folder, then open http://127.0.0.1:8585"}</script><script type="module" src="client.mjs"></script></html>
 
 
 

@@ -12,7 +12,7 @@ async function run(){
  device?.getExtension('WEBGL_lose_context')?.loseContext()
  const before=query.has('before'),ui={slot:0,x:innerWidth/2,y:innerHeight*.42,quality:2,stage:0,stamp:1000}
  if(query.has('review')){
-  const tag=query.get('review')==='Old'?'Old':'New',prefix=tag==='Old'?'/previous/':'/'
+  const tag=query.get('review')==='Old'?'Old':'Fleet',prefix=tag==='Old'?'/previous/':'/'
   const {render}=await import(prefix+'render.mjs'),{Motion}=await import(prefix+'motion.mjs')
   const scene=await (await fetch('/fixture')).json(),p=scene.players[0]
   Object.assign(ui,{stage:10,fixed:true})
