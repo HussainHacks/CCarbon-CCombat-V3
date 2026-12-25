@@ -1,0 +1,50 @@
+[
+  {
+    "count": 1,
+    "wall": 19.967,
+    "game": 16,
+    "driftMs": 3967,
+    "maxErrorMs": 3967,
+    "requests": 333,
+    "rps": 16.6,
+    "p50": 18.91,
+    "p95": 21.77,
+    "p99": 23.43,
+    "peakShots": 12,
+    "firing": 1,
+    "moving": 1,
+    "errors": 0
+  },
+  {
+    "count": 2,
+    "wall": 19.969,
+    "game": 16.025,
+    "driftMs": 3944,
+    "maxErrorMs": 3944,
+    "requests": 736,
+    "rps": 36.8,
+    "p50": 10.89,
+    "p95": 20.51,
+    "p99": 21.75,
+    "peakShots": 35,
+    "firing": 2,
+    "moving": 2,
+    "errors": 0
+  },
+  {
+    "count": 20,
+    "wall": 19.947,
+    "game": 12.225,
+    "driftMs": 7722,
+    "maxErrorMs": 7725,
+    "requests": 5399,
+    "rps": 269.9,
+    "p50": 35.5,
+    "p95": 80.29,
+    "p99": 94.61,
+    "peakShots": 227,
+    "firing": 20,
+    "moving": 20,
+    "errors": 0
+  }
+]

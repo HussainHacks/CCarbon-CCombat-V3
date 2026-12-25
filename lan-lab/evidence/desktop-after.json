@@ -1,0 +1,44 @@
+{
+  "name": "desktop",
+  "before": false,
+  "width": 1280,
+  "height": 585,
+  "results": [
+    {
+      "quality": 0,
+      "backend": "WebGL2",
+      "frames": 590,
+      "fps": 58.9498925912974,
+      "p95Frame": 17,
+      "cpuDraw": 5.076440678385355,
+      "two": 590,
+      "hidden": 0,
+      "polls": 188,
+      "err": 0
+    },
+    {
+      "quality": 1,
+      "backend": "WebGL2",
+      "frames": 578,
+      "fps": 57.75206578539812,
+      "p95Frame": 17.200000000000728,
+      "cpuDraw": 5.332352941398184,
+      "two": 578,
+      "hidden": 0,
+      "polls": 192,
+      "err": 0
+    },
+    {
+      "quality": 2,
+      "backend": "WebGL2",
+      "frames": 499,
+      "fps": 49.774568088417205,
+      "p95Frame": 33.400000000001455,
+      "cpuDraw": 6.288176352908473,
+      "two": 499,
+      "hidden": 0,
+      "polls": 189,
+      "err": 0
+    }
+  ]
+}

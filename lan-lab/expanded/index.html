@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CCarbon CCombat V3 • LAN Arena</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#081821;color:white;font:16px Arial,sans-serif}canvas{position:fixed;inset:0;width:100%;height:100%;cursor:crosshair}
+aside,form{position:relative}aside{min-height:100vh;display:flex;align-items:center;padding:5vw;background:linear-gradient(90deg,#041624f7,#041624cf 29%,transparent 68%)}[hidden]{display:none!important}
+form{width:min(395px,90vw)}h1{font:italic 1000 clamp(42px,5.8vw,88px)/.96 Arial;letter-spacing:-.075em;margin:16px 0 10px;transform:scaleY(1.15);transform-origin:left}em{color:#ff743c}small,label,b{font:bold 12px monospace;letter-spacing:1.5px;text-transform:uppercase;color:#b7d8dd}small{color:#6bf9dd}p{color:#d1e3ee;line-height:1.5;font-size:14px;margin:14px 0 24px}
+label{display:block;margin:10px 0}input,select,button{display:block;width:100%;padding:10px;background:#0d2736df;color:white;border:1px solid #52727b;border-radius:4px;font:bold 15px Arial;margin-top:5px}select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23b7d8dd' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button{background:#ff7033;color:#141920;border:0;padding:14px;font:bold italic 18px Arial;cursor:pointer}button:hover{background:#ff9957}button:disabled{opacity:.6}div{display:flex;gap:12px}div label{flex:1;margin:0;min-width:0}details{margin-top:16px;color:#cbe7ef;font-size:14px}summary{cursor:pointer}#menu{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:25px;background:#071929fa;border:1px solid #52727b;max-height:96vh;overflow:auto}#error{color:#ffbe80}#back,#exit{background:#203947;color:#fff;font-size:15px}
+@media(max-height:790px){aside{padding-block:2vh;overflow-y:auto}h1{font-size:52px}p{margin:8px 0}label{margin:8px 0}input,select{padding:9px}details{margin-top:10px}}
+#shop{padding:24px;background:#091c2b;color:white;border:1px solid #477587;width:min(600px,96vw);max-height:90vh}
+#shop::backdrop{background:#05101dde}#stock{display:block}#stock button{display:flex;justify-content:space-between;align-items:center;font:14px Arial;background:#153145;color:white;padding:12px;text-align:left}#stock b{color:#8bffdf}#stock button:hover{background:#23445f}#garage{font:14px monospace;background:#1d4256;color:#9bffed;padding:11px}#shop header{position:sticky;top:0;background:#091c2b;padding-bottom:8px}#shop p{margin:8px 0}
+#item{width:100%}#storeRow{align-items:end}#storeRow button{width:48%;height:41px}#stock span{max-width:60%}
+@media(max-height:820px){aside{padding-block:8px;overflow-y:auto}h1{font-size:48px;margin:8px 0}p{font-size:13px;margin:8px 0}input,select{padding:8px}form br{display:none}form div{margin-bottom:8px}button{padding:12px}}
+h1 br{display:block!important}h1{font-size:clamp(38px,6.5vh,66px)}#soundbar{position:fixed;right:12px;top:8px;background:#071929df;padding:5px 10px;align-items:center;border-radius:6px;z-index:5}#soundbar input{width:90px;padding:0;margin:0;accent-color:#ff8045}#mute{background:transparent;color:white;font:12px monospace;padding:5px;margin:0;width:auto}#soundState{font:11px monospace;color:#99e9db}canvas:focus{outline:none}@media(max-width:800px){#soundbar{top:4px}aside{padding-top:44px}}
+#quality{font:12px monospace;padding:5px 24px 5px 8px;margin:0;width:92px}#menu{width:min(460px,94vw)}#invite{display:block;width:165px;margin:8px auto}#share{margin:10px 0;color:#88ffe1}
+@media(max-width:720px){#soundState{display:none}#soundbar{top:auto;bottom:0;right:0}#soundbar input{width:60px}}
+</style>
+<canvas tabindex="0" aria-label="Arena"></canvas>
+<aside id="home"><form id="join">
+<small>/// &nbsp; LAN arena  /  flight division</small>
+<h1>CCarbon<br><em>CCombat</em> V3</h1>
+<p id="status">Open equipment · first pilot hosts</p>
+<label>Callsign<input id="pilot" placeholder="Pilot" maxlength="14" pattern="[a-zA-Z0-9_ \-]+"></label>
+<label>Chassis<select id="frame"><option>Kestrel · Balanced</option><option>Needle · Lightweight</option><option>Heavy · Armored</option></select></label>
+<div><label>Primary<select id="primary"><option>Plasma blaster</option><option>Minigun</option><option>Shotgun</option></select></label><label>Secondary<select id="secondary"><option>Rocket Launcher</option><option>Missile launcher</option><option>Railgun</option></select></label></div>
+<br><div><label>Bodykit<select id="kit"><option>Stock</option><option>Slipstream</option></select></label><label>Armor<select id="armor"><option>Basic</option><option>Mend</option></select></label></div><br><button id="enter">ENTER ARENA &nbsp; →</button>
+<div id="storeRow"><label>Item<select id="item"></select></label><button id="garage" type="button">Garage</button></div>
+<details><summary>Controls &amp; hosting</summary><p>WASD drive · G bail out · Ctrl or B brake / hover · Space fly · Shift scope. Double-tap Space to hold altitude or Shift to lock zoom. Mouse aim and fire · E other gun · 1 / 2 select · M item · R release hook · Tab scores · Esc menu. Hold to charge Laser. First pilot hosts and can add bots or change rounds.</p></details>
+<p id="error"></p></form></aside>
+<form hidden id="menu"><small id="role"></small><h2 id="menuTitle">Match settings</h2>
+<section id="settings"><details id="share" hidden><summary>Invite over Wi-Fi · QR and address</summary><select id="address" aria-label="LAN address"></select><img id="invite" alt="Local join address"><p>Choose this PC’s Wi-Fi address. Guests on the same network can scan or type it.</p></details><label>Arena<select id="map"></select></label><label>Mode<select id="mode"></select></label>
+<div><label>Bots<input type="number" min="0" max="9" id="bots" value="3"></label><label>Score limit<select id="limit"><option>5</option><option selected>10</option><option>20</option></select></label></div>
+<label>Equipment rules<select id="rules"><option>Open · all gear, base stats</option><option>Career · owned gear + upgrades</option></select></label>
+<button>START NEW ROUND</button></section>
+<p>WASD drive · G bail out · Ctrl brake / hover · Space flight · Shift scope · double-tap to lock · click fire · E alternate · 1 / 2 select · M item · R release · Tab standings</p>
+<div><button type="button" id="back">Resume</button><button type="button" id="exit">Leave</button></div></form>
+<div id="soundbar"><select aria-label="Graphics quality" id="quality"><option>Low</option><option selected>Medium</option><option>High</option></select><span id="soundState">Audio on join</span><input aria-label="Volume" id="volume" type="range" min="0" max="100" value="45"><button id="mute" type="button">Mute</button></div><dialog id="shop"><header><small id="bank"></small><p id="record"></p><p id="notice">Buy equipment for Career rounds. Open rounds include all gear at base stats.</p><button type="button" id="done">Back to loadout</button></header><section id="stock"></section></dialog>
+<script>if(location.protocol==="file:"){document.getElementById("enter").disabled=true;document.getElementById("error").textContent="Run node server.mjs in the project folder, then open http://127.0.0.1:8383"}</script><script type="module" src="client.mjs"></script></html>
+
+
+
+
+

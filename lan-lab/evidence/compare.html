@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veylburn Circuit • Visual comparison</title>
+<style>
+body{margin:4vh auto;padding:0 3vw;max-width:1280px;background:#0c1420;color:#f1f5fa;font:16px system-ui}small{color:#79e7d1;letter-spacing:.2em}h1{font-size:clamp(24px,4vw,42px);margin:.4em 0}nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+button{background:#213243;color:white;border:0;padding:.8em 1em;border-radius:5px;font-weight:650;cursor:pointer}button[aria-pressed=true]{background:#ff864c;color:#0b1522}
+main{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:8px}img{position:absolute;width:100%;height:100%}#cut{position:absolute;height:100%;border-left:2px solid white;left:50%}input{width:100%;accent-color:#ff864c}p{color:#bdcddc}b{color:white}footer{display:flex;justify-content:space-between;margin:.8em 0}
+</style>
+<small>VEYLBURN &nbsp; / &nbsp; CIRCUIT</small><h1>Flight and vehicle study</h1>
+<nav id="views"></nav>
+<main><img id="after" alt="Revised view"><img id="old" alt="Earlier view"><div id="cut"></div></main>
+<footer><b>Before</b><span>Move the divider</span><b>After</b></footer>
+<input id="wipe" aria-label="Percentage showing earlier view" type="range" value="50">
+<p>High · 1280 × 720 · identical scene and camera per pair. The separate view shows an intermediate experiment with overlay jets, before depth testing. Live camera follow and speed zoom are disabled in these stills.</p>
+<script>
+const $=id=>document.getElementById(id)
+function slide(){let n=$('wipe').value+'%';$('old').style.clipPath='inset(0 '+(100-$('wipe').value)+'% 0 0)';$('cut').style.left=n}
+$('wipe').oninput=slide
+for(let [i,label] of ['Showroom','Ground','Crossing','Banked flight','Jet occlusion fix'].entries()){
+ const b=document.createElement('button')
+ b.textContent=label
+ b.onclick=()=>{
+  for(let x of document.querySelectorAll('button'))x.setAttribute('aria-pressed',String(x===b))
+  $('after').src='stageNew'+Math.min(i,3)+'.png'
+  $('old').src=i===4?'stageBody3.png':'stageOld'+i+'.png'
+  slide()
+ }
+ $('views').append(b);if(i===3)b.click()
+}
+</script>

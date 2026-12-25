@@ -1,0 +1,20 @@
+{
+  "name": "desktop",
+  "before": true,
+  "width": 1280,
+  "height": 585,
+  "results": [
+    {
+      "quality": 1,
+      "backend": "Canvas",
+      "frames": 477,
+      "fps": 47.659489433981115,
+      "p95Frame": 49.899999999999636,
+      "cpuDraw": 5.781761006676676,
+      "two": 476,
+      "hidden": 0,
+      "polls": 190,
+      "err": 0
+    }
+  ]
+}

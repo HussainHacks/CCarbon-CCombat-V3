@@ -1,0 +1,7 @@
+profiles.json
+profiles.json.tmp
+lan-lab/profiles.json
+lan-lab/profiles.json.tmp
+*.zip
+expanded/audio/*.dat
+expanded/audio/*afd2512c375e.wav

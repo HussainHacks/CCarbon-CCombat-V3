@@ -1,0 +1,44 @@
+{
+  "name": "inapp",
+  "before": false,
+  "width": 1280,
+  "height": 720,
+  "results": [
+    {
+      "quality": 0,
+      "backend": "WebGL2",
+      "frames": 392,
+      "fps": 39.16670829794675,
+      "p95Frame": 33.69999999999891,
+      "cpuDraw": 7.366581632052453,
+      "two": 392,
+      "hidden": 0,
+      "polls": 148,
+      "err": 0
+    },
+    {
+      "quality": 1,
+      "backend": "WebGL2",
+      "frames": 381,
+      "fps": 38.068783597450086,
+      "p95Frame": 33.70000000000073,
+      "cpuDraw": 6.1178477689271835,
+      "two": 381,
+      "hidden": 0,
+      "polls": 153,
+      "err": 0
+    },
+    {
+      "quality": 2,
+      "backend": "WebGL2",
+      "frames": 291,
+      "fps": 29.0726716886127,
+      "p95Frame": 50.10000000000218,
+      "cpuDraw": 7.226804124120994,
+      "two": 291,
+      "hidden": 0,
+      "polls": 159,
+      "err": 0
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "inapp",
+  "before": true,
+  "width": 1280,
+  "height": 720,
+  "results": [
+    {
+      "quality": 1,
+      "backend": "Canvas",
+      "frames": 326,
+      "fps": 32.357962440941755,
+      "p95Frame": 66.5,
+      "cpuDraw": 8.409202454143141,
+      "two": 326,
+      "hidden": 0,
+      "polls": 141,
+      "err": 0
+    }
+  ]
+}

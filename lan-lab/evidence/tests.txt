@@ -1,0 +1,178 @@
+TAP version 13
+# Subtest: flight, brake hover and landing
+ok 1 - flight, brake hover and landing
+  ---
+  duration_ms: 63.7035
+  type: 'test'
+  ...
+# Subtest: targeting, missile damage, minigun clip and reload
+ok 2 - targeting, missile damage, minigun clip and reload
+  ---
+  duration_ms: 46.7306
+  type: 'test'
+  ...
+# Subtest: streak, assist, team points, respawn and round restart
+ok 3 - streak, assist, team points, respawn and round restart
+  ---
+  duration_ms: 119.0261
+  type: 'test'
+  ...
+# Subtest: bodykit and regen stack with five-second delay
+ok 4 - bodykit and regen stack with five-second delay
+  ---
+  duration_ms: 17.4977
+  type: 'test'
+  ...
+# Subtest: flag recovery and capture
+ok 5 - flag recovery and capture
+  ---
+  duration_ms: 3.5994
+  type: 'test'
+  ...
+# Subtest: mine and Freeplay exclusions
+ok 6 - mine and Freeplay exclusions
+  ---
+  duration_ms: 2.742
+  type: 'test'
+  ...
+# Subtest: all arenas and modes run with bots and valid spawns
+ok 7 - all arenas and modes run with bots and valid spawns
+  ---
+  duration_ms: 1739.8941
+  type: 'test'
+  ...
+# Subtest: loopback HTTP sessions, replication, host permissions, handoff and capacity
+ok 8 - loopback HTTP sessions, replication, host permissions, handoff and capacity
+  ---
+  duration_ms: 705.6494
+  type: 'test'
+  ...
+# Subtest: fixed clock keeps remainder, limits catch-up and counts exact round boundary
+ok 9 - fixed clock keeps remainder, limits catch-up and counts exact round boundary
+  ---
+  duration_ms: 89.4407
+  type: 'test'
+  ...
+# Subtest: bumper and blade stay outside the wall during boost and turning
+ok 10 - bumper and blade stay outside the wall during boost and turning
+  ---
+  duration_ms: 65.2585
+  type: 'test'
+  ...
+# Subtest: head-on, coincident, airborne and wall-pinned pairs
+ok 11 - head-on, coincident, airborne and wall-pinned pairs
+  ---
+  duration_ms: 7.3858
+  type: 'test'
+  ...
+# Subtest: walls block lock-on, obstruct chase view, permit high flight and support landing
+ok 12 - walls block lock-on, obstruct chase view, permit high flight and support landing
+  ---
+  duration_ms: 4.5813
+  type: 'test'
+  ...
+# Subtest: CTF carrier gun lock, G drops flag on roof, survivor returns, respawn clears bailout
+ok 13 - CTF carrier gun lock, G drops flag on roof, survivor returns, respawn clears bailout
+  ---
+  duration_ms: 39.7867
+  type: 'test'
+  ...
+# Subtest: locked altitude and predicted movement do not mutate server position
+ok 14 - locked altitude and predicted movement do not mutate server position
+  ---
+  duration_ms: 30.147
+  type: 'test'
+  ...
+# Subtest: private career survives a server restart, compact and full clients share the same tick
+ok 15 - private career survives a server restart, compact and full clients share the same tick
+  ---
+  duration_ms: 363.6475
+  type: 'test'
+  ...
+# Subtest: QR encodes an IPv4 invite and the byte payload can be read back
+ok 16 - QR encodes an IPv4 invite and the byte payload can be read back
+  ---
+  duration_ms: 11.0356
+  type: 'test'
+  ...
+# Subtest: pods extend progressively and retract, landing compression settles
+ok 17 - pods extend progressively and retract, landing compression settles
+  ---
+  duration_ms: 41.4761
+  type: 'test'
+  ...
+# Subtest: bank and chase lag follow the short arc at 30, 60 and 120 Hz
+ok 18 - bank and chase lag follow the short arc at 30, 60 and 120 Hz
+  ---
+  duration_ms: 73.203
+  type: 'test'
+  ...
+# Subtest: aim is replicated independently and recoil decays
+ok 19 - aim is replicated independently and recoil decays
+  ---
+  duration_ms: 6.1499
+  type: 'test'
+  ...
+# Subtest: carrier cannot shoot, drops on death, attacker can recover, defender can return
+ok 20 - carrier cannot shoot, drops on death, attacker can recover, defender can return
+  ---
+  duration_ms: 76.7605
+  type: 'test'
+  ...
+# Subtest: zero-damage hook pulls, prevents switching fire, reloads on damage, death removes tether
+ok 21 - zero-damage hook pulls, prevents switching fire, reloads on damage, death removes tether
+  ---
+  duration_ms: 48.7764
+  type: 'test'
+  ...
+# Subtest: ground hook and manual release
+ok 22 - ground hook and manual release
+  ---
+  duration_ms: 3.684
+  type: 'test'
+  ...
+# Subtest: EMP interrupts firing and temporary boost activates in air
+ok 23 - EMP interrupts firing and temporary boost activates in air
+  ---
+  duration_ms: 2.2902
+  type: 'test'
+  ...
+# Subtest: garage persistence, spending limits, career gating, tuning and rewards
+ok 24 - garage persistence, spending limits, career gating, tuning and rewards
+  ---
+  duration_ms: 58.6904
+  type: 'test'
+  ...
+# Subtest: motion wraps yaw, banks in air, damps landing, snaps on respawn
+ok 25 - motion wraps yaw, banks in air, damps landing, snaps on respawn
+  ---
+  duration_ms: 32.2224
+  type: 'test'
+  ...
+# Subtest: rapid shots across reload, volume, mute, tab switch and rejoin never replay stale cues
+ok 26 - rapid shots across reload, volume, mute, tab switch and rejoin never replay stale cues
+  ---
+  duration_ms: 6.285
+  type: 'test'
+  ...
+# Subtest: EMP upgrades increase stun duration without health damage
+ok 27 - EMP upgrades increase stun duration without health damage
+  ---
+  duration_ms: 2.8877
+  type: 'test'
+  ...
+# Subtest: rapid-fire shot counts survive a magazine change
+ok 28 - rapid-fire shot counts survive a magazine change
+  ---
+  duration_ms: 8.2245
+  type: 'test'
+  ...
+1..28
+# tests 28
+# suites 0
+# pass 28
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3141.9729

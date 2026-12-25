@@ -1,0 +1,117 @@
+<!doctype html><meta charset=utf-8><title>Veylburn Circuit • Lab</title>
+<style>canvas{position:fixed;inset:0;width:100%;height:100%}body{margin:0;background:#121b28;color:white}output{position:fixed;left:10px;bottom:4px;background:#102134;padding:6px;font:14px monospace}</style>
+<canvas></canvas><output>Preparing…</output>
+<script type=module>
+const query=new URLSearchParams(location.search),out=document.querySelector('output'),canvas=document.querySelector('canvas')
+const say=s=>out.textContent=s,raf=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+const send=(name,body)=>fetch('/capture/'+name,{method:'POST',body})
+const post=(path,data)=>fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).then(r=>r.json())
+async function run(){
+ let device=document.createElement('canvas').getContext('webgl2')
+ let available=!!device
+ device?.getExtension('WEBGL_lose_context')?.loseContext()
+ const before=query.has('before'),ui={slot:0,x:innerWidth/2,y:innerHeight*.42,quality:2,stage:0,stamp:1000}
+ if(query.has('review')){
+  const tag=query.get('review')==='Old'?'Old':'New',prefix=tag==='Old'?'/previous/':'/'
+  const {render}=await import(prefix+'render.mjs'),{Motion}=await import(prefix+'motion.mjs')
+  const scene=await (await fetch('/fixture')).json(),p=scene.players[0]
+  Object.assign(ui,{stage:10,fixed:true})
+  Object.assign(scene.effects[0],{x:-21,z:-8})
+  const motion=new Motion()
+  for(let i=0;i<4;i++){
+   await raf()
+   if(i===2)Object.assign(p,{air:true,y:21,roll:-.38,pitch:-.13,v:29,deploy:1})
+   if(i===3){scene.map=0;Object.assign(p,{x:1,y:14,z:-84,yaw:.55})}
+   render(i?scene:null,i?p:null,ui)
+   const pic=document.createElement('canvas')
+   pic.width=canvas.width;pic.height=canvas.height
+   const ctx=pic.getContext('2d')
+   ctx.drawImage(document.getElementById('world'),0,0,pic.width,pic.height)
+   ctx.drawImage(canvas,0,0)
+   if(!(await send('stage'+tag+i,await new Promise(r=>pic.toBlob(r)))).ok)throw Error('capture')
+   say(tag+' '+i+' saved '+pic.width+' × '+pic.height)
+  }
+  if(!query.has('speed'))return
+  ui.fixed=false
+  let record={width:innerWidth,height:innerHeight,results:[]}
+  for(let quality of [1,2]){
+   ui.quality=quality
+   let start=await raf(),prev=start,times=[],costs=[]
+   while(prev-start<8000){
+    let now=await raf(),t=(now-start)/1000,cpu=performance.now()
+    p.yaw=.6*Math.sin(t*2);p.z=-84+5*t;p.y=14+8*Math.sin(t)
+    const view=motion.sample(scene,(now-prev)/1000)
+    ui.stamp=now;render(view,view.players[0],ui)
+    if(t>1.5){times.push(now-prev);costs.push(performance.now()-cpu)}
+    prev=now
+   }
+   const mean=a=>a.reduce((x,y)=>x+y,0)/a.length
+   record.results.push({quality,frames:times.length,fps:1000/mean(times),cpu:mean(costs),p95:times.sort((a,b)=>a-b)[Math.floor(times.length*.95)]})
+  }
+  await send('speed'+tag,JSON.stringify(record))
+  say(JSON.stringify(record));return
+ }
+ const {render}=await import(before?'./original.mjs':'./render.mjs')
+ if(!query.has('name')){
+  const scene=await (await fetch('/fixture')).json()
+  Object.assign(scene.effects[0],{x:-31,z:10});for(let stage of before?[0]:[1,2,3,4,5,6,7,8,9,10]){
+   ui.stage=stage
+   await raf()
+   render(scene,scene.players[0],ui)
+   const composite=document.createElement('canvas')
+   composite.width=canvas.width;composite.height=canvas.height
+   const ctx=composite.getContext('2d')
+   let gl=document.getElementById('world')
+   if(gl)ctx.drawImage(gl,0,0,canvas.width,canvas.height)
+   ctx.drawImage(canvas,0,0)
+   await send('stage'+stage,await new Promise(r=>composite.toBlob(r)))
+   say('Stage '+stage+' saved. WebGL 2 available '+available+' • '+(ui.backend||'Canvas')+' • '+canvas.width+'×'+canvas.height)
+  }
+  return
+ }
+ let name=query.get('name'),user=await post('join',{name,primary:1})
+ if(!user.key)throw Error('Join failed')
+ let state=await post('play',user)
+ if(state.host===user.id)state=await post('setup',{...user,map:3,mode:0,limit:20,bots:3})
+ let active=true,loops=0,err=0
+ const poll=async()=>{
+  if(!active)return
+  const t=performance.now()/1000
+  try{
+   let next=await post('play',{...user,input:{w:true,d:t%5<1,fire:true,fly:t%8<2}})
+   if(next.players){state=next;loops++}else err++
+  }catch{err++}
+  if(active)setTimeout(poll,32)
+ }
+ poll()
+ const {Motion}=await import('/motion.mjs'),motion=new Motion()
+ say('Waiting for second pilot')
+ while(state.players.filter(p=>!p.bot).length<2)await new Promise(r=>setTimeout(r,100))
+ let prev=performance.now(),results=[]
+ for(let quality of before?[1]:[0,1,2]){
+  ui.quality=quality;ui.stage=10
+  let begin=performance.now(),times=[],costs=[],seats=[],hidden=0,startLoops=loops
+  while(performance.now()-begin<12000){
+   let now=await raf(),t=performance.now()
+   let view=motion.sample(state,(now-prev)/1000),p=view.players.find(x=>x.id===user.id)
+   render(view,p,ui)
+   if(now-begin>2000){
+    times.push(now-prev);costs.push(performance.now()-t);seats.push(state.players.filter(x=>!x.bot).length)
+    if(document.hidden)hidden++
+   }else startLoops=loops
+   prev=now
+   say(name+' • '+quality+' • '+seats.length+' frames')
+  }
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length
+  results.push({quality,backend:ui.backend||'Canvas',frames:times.length,fps:1000/mean(times),p95Frame:times.sort((x,y)=>x-y)[Math.floor(times.length*.95)],cpuDraw:mean(costs),two:seats.filter(n=>n===2).length,hidden,polls:loops-startLoops,err})
+ }
+ active=false;await post('leave',user)
+ let record={name,before,width:innerWidth,height:innerHeight,results}
+ await send(name+(before?'-before':'-after'),JSON.stringify(record,null,2))
+ say(JSON.stringify(record))
+ if(before)location.replace('/bench?name='+name)
+}
+run().catch(e=>say(e.stack||e))
+</script>
+
+
