@@ -1,4 +1,4 @@
-import {base,drive,layout,terrain,inside,clips,angle,dist,clamp,sin,cos,hypot,atan2,abs,min,max} from './expanded/arena.mjs'
+import {base,drive,layout,terrain,inside,clips,angle,dist,clamp,sin,cos,hypot,atan2,abs,min,max,bounds,ceiling,water} from './expanded/arena.mjs'
 import {primary,secondary,items,maps,licensed} from './expanded/arena.mjs'
 const dt=1/40
 const pick=(n,m)=>Number.isInteger(n)&&n>=0&&n<m?n:0
@@ -13,7 +13,7 @@ export class Match{
  reset(){
   this.blocks=layout(this.map);this.time=300;this.scores=[0,0,0];this.shots=[];this.effects=[];this.feed=[]
   this.flags=[null,0,0];this.drops=[null,null,null];this.first=true;this.end=0;this.round++
-  this.pads=[[-60,0],[60,0],[0,70],[0,-70],[-100,-100],[100,100]].map(([x,z],i)=>({x,z,y:terrain(this.map,x,z)+1,boost:i===2||i===3,wait:0}))
+  this.pads=(this.map===6?[[0,140],[0,-140],[140,0],[-140,0],[176,176],[-176,-176],[176,-176],[-176,176],[64,196],[-64,-196],[-64,196],[64,-196]]:this.map===5?[[-120,0],[120,0],[0,140],[0,-140],[-200,-200],[200,200],[64,64],[-64,-64],[64,-64],[-64,64],[0,228],[0,-228]]:[[-60,0],[60,0],[0,70],[0,-70],[-100,-100],[100,100]]).map(([x,z],i)=>({x,z,y:terrain(this.map,x,z)+1,boost:i===2||i===3,wait:0}))
   this.players.forEach((p,i)=>{
    Object.assign(p,{team:this.team?1+i%2:0,k:0,d:0,credits:0})
    this.equip(p);this.spawn(p)
@@ -70,11 +70,11 @@ export class Match{
  flagStep(p){
   const own=p.team,other=3-own
   if(this.drops[own]&&dist(p,this.drops[own])<7)this.drops[own]=null
-  if(!this.flags[other]&&dist(p,this.drops[other]||base(other))<7){
+  if(!this.flags[other]&&dist(p,this.drops[other]||base(other,this.map))<7){
    this.flags[other]=p.id;this.drops[other]=null;p.hook=null;p.charge=0
    this.shots=this.shots.filter(s=>s.owner!==p.id||s.g!==7)
   }
-  if(this.flags[other]===p.id&&dist(p,base(own))<7){
+  if(this.flags[other]===p.id&&dist(p,base(own,this.map))<7){
    this.scores[own]++;this.flags[other]=0;this.award(p,100,'captures')
    this.feed.push({text:p.name+' captured the flag',team:own,life:5});if(this.feed.length>4)this.feed.shift()
   }
@@ -84,9 +84,9 @@ export class Match{
   let x,z,a,best=-Infinity
   for(let i=0;i<96;i++){
    let theta=p.team?(p.team===1?Math.PI:0)+(i%32-16)*.018:i*Math.PI/48
-   let r=p.team?136-8*Math.floor(i/32):136
+   let r=(this.map>=5?248:136)-(p.team?8*Math.floor(i/32):0)
    let cx=sin(theta)*r,cz=cos(theta)*r
-   let score=Math.random()*3
+   let score=Math.random()*3-(water(this.map,cx,cz)?400:0)
    for(let q of this.players)if(q!==p&&!q.dead)score-=max(0,16-hypot(cx-q.x,cz-q.z))*5
    for(let b of this.blocks)for(let n=-15;n<58;n+=5){
     if(inside(b,{x:cx-n*sin(theta),z:cz-n*cos(theta),y:0},4))score-=n<8?200:6
@@ -103,7 +103,7 @@ export class Match{
   let q=this.players.filter(q=>this.enemy(p,q)).sort((a,b)=>dist(p,a)-dist(p,b))[0]
   let thief=this.players.find(x=>x.id===this.flags[p.team])
   let heal=p.hp<p.max*.45&&this.flags[3-p.team]!==p.id?this.pads.filter(d=>!d.wait&&!d.boost).sort((a,b)=>dist(p,a)-dist(p,b))[0]:null
-  let goal=heal||(this.mode===2?(this.flags[3-p.team]===p.id?base(p.team):this.drops[p.team]||thief||this.drops[3-p.team]||base(3-p.team)):q)
+  let goal=heal||(this.mode===2?(this.flags[3-p.team]===p.id?base(p.team,this.map):this.drops[p.team]||thief||this.drops[3-p.team]||base(3-p.team,this.map)):q)
   if(!goal)return {}
   let blocked=ang=>this.blocks.some(b=>inside(b,{x:p.x+sin(ang)*10,y:p.y,z:p.z+cos(ang)*10},2.2))
   let a=angle(heading(p,goal)-p.yaw),r=dist(p,goal),wave=sin(this.time*1.8+p.id)
@@ -112,8 +112,8 @@ export class Match{
   let lead=q?dist(p,q)/140:0
   let aimAt=q?{x:q.x+sin(q.yaw)*q.v*lead,y:q.y+q.vy*lead*.4,z:q.z+cos(q.yaw)*q.v*lead}:null
   return {w:(r>24||this.mode===2||!!heal)&&abs(steer)<1.2,brake:abs(steer)>1.2&&!p.air,d:steer>.07,a:steer<-.07,s:r<14&&this.mode!==2&&!heal,
-   fly:blocked(p.yaw)&&p.y<26||abs(p.v)<3&&r>30&&p.y<25||goal.y>p.y+6,
-   yaw:aimAt?heading(p,aimAt)+.05*wave:p.yaw,pitch:aimAt?pitch(p,aimAt):0,fire:q&&dist(p,q)<130&&wave<.45,alt:q&&wave>.92}
+   fly:blocked(p.yaw)&&p.y<ceiling(this.map)*.55||abs(p.v)<3&&r>30&&p.y<ceiling(this.map)*.5||goal.y>p.y+6,
+   yaw:aimAt?heading(p,aimAt)+.05*wave:p.yaw,pitch:aimAt?pitch(p,aimAt):0,fire:q&&dist(p,q)<(this.map>=5?210:130)&&wave<.45,alt:q&&wave>.92}
  }
  damage(p,q,n){
   if(q.dead||q.shield>0)return
@@ -166,7 +166,7 @@ export class Match{
      let k=dt*46/dist(p,anchor)
      let to={x:p.x+(anchor.x-p.x)*k,z:p.z+(anchor.z-p.z)*k,y:p.y+(anchor.y-p.y)*k}
      if(this.blocks.some(b=>inside(b,to,1.6)))p.hook=null
-     else{Object.assign(p,to);p.y=clamp(p.y,terrain(this.map,p.x,p.z)+1.2,48);p.vy=0}
+     else{Object.assign(p,to);p.y=clamp(p.y,terrain(this.map,p.x,p.z)+1.2,ceiling(this.map));p.vy=0}
     }
    }
    for(let pad of this.pads)if(!pad.wait&&dist(p,pad)<6){
@@ -219,7 +219,7 @@ export class Match{
    for(let j=0;j<5;j++){
     let d=speed*dt/5
     s.x+=sin(s.a)*cos(s.b)*d;s.z+=cos(s.a)*cos(s.b)*d;s.y+=sin(s.b)*d
-    if(abs(s.x)>155||abs(s.z)>155||s.y>100)return false
+    if(abs(s.x)>bounds(this.map)+15||abs(s.z)>bounds(this.map)+15||s.y>ceiling(this.map)+40)return false
     let hit=this.players.find(x=>this.enemy(p,x)&&dist(s,x)<(s.g===6?5:2.5))
     if(hit||s.y<terrain(this.map,s.x,s.z)||this.blocks.some(b=>inside(b,s))){
      if(s.g===7){
