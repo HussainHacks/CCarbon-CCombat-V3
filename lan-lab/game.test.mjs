@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {Match} from './match.mjs'
-import {base,inside} from './expanded/arena.mjs'
+import {base,inside,layout,water,bounds,ceiling,terrain} from './expanded/arena.mjs'
 import {createHost} from './server.mjs'
 const step=(m,n)=>{while(n-->0)m.step()}
 function setup(mode=0){
@@ -51,12 +51,106 @@ test('mine and Freeplay exclusions',()=>{
  assert.equal(b.hp,32);m.damage(a,b,40);assert.equal(a.k,0);assert.equal(a.credits,0);assert.equal(m.time,300)
 })
 test('all arenas and modes run with bots and valid spawns',()=>{
- for(let map=0;map<5;map++)for(let mode=0;mode<4;mode++){
+ for(let map=0;map<7;map++)for(let mode=0;mode<4;mode++){
   let m=new Match();m.add({});m.configure({mode,map,bots:9})
   for(let p of m.players)assert.ok(!m.blocks.some(b=>inside(b,p,1.6)))
   step(m,300)
   for(let p of m.players)assert.ok(Number.isFinite(p.x+p.y+p.z+p.hp))
  }
+})
+test('Neon Dubai v4 cyberpunk sand arena, icons and clear',()=>{
+ let blocks=layout(5)
+ assert.equal(bounds(5),290);assert.equal(ceiling(5),112)
+ assert.ok(blocks.length>210) // v4 denser infill + arena + icons
+ assert.ok(new Set(blocks.map(b=>b.shape)).size>=12)
+ assert.ok(Math.max(...blocks.map(b=>b.bh))>90)
+ assert.ok(Math.min(...blocks.map(b=>b.bh))<12)
+ assert.ok(blocks.every(b=>!water(5,b.x,b.z)))
+ for(let i=0;i<blocks.length;i++)for(let j=i+1;j<blocks.length;j++){
+  let a=blocks[i],b=blocks[j]
+  assert.ok(Math.abs(a.x-b.x)>=a.w+b.w||Math.abs(a.z-b.z)>=a.d+b.d)
+ }
+ // Heightfield: hills, valley, lakes, beaches; rotationally symmetric.
+ let hs=[]
+ for(let x=-280;x<=280;x+=14)for(let z=-280;z<=280;z+=14){
+  hs.push(terrain(5,x,z))
+  assert.ok(Math.abs(terrain(5,x,z)-terrain(5,-x,-z))<1e-9)
+  if(!water(5,x,z))assert.ok(terrain(5,x,z)>=.35)
+ }
+ assert.ok(Math.max(...hs)>15&&Math.min(...hs)<0)
+ assert.ok(terrain(5,198,198)>14) // park hill
+ assert.ok(terrain(5,120,-84)<terrain(5,100,-84)) // lake basin slope
+ assert.ok(water(5,168,-84)&&water(5,-168,84)&&terrain(5,168,-84)<0) // lakes
+ assert.ok(terrain(5,0,0)>terrain(5,60,26*Math.sin(60*.011)+8*Math.sin(60*.027))+1) // bridge over creek valley
+ // Buildings seated on terrain with floors/districts; roof = seat+height.
+ for(let b of blocks){
+  assert.ok(Number.isFinite(b.y0+b.bh+b.floors)&&b.floors>=2&&b.district)
+  assert.ok(Math.abs(b.h-(b.y0+b.bh))<1e-9&&b.h<ceiling(5))
+  assert.ok(b.y0<=terrain(5,b.x,b.z)+.01)
+ }
+ assert.ok(Math.max(...blocks.map(b=>b.y0))>12) // hillside buildings
+ assert.ok(new Set(blocks.map(b=>b.district)).size>=8) // + neon/sand districts
+ // v4 icons: giant frame, twin twisted, dome+minarets, control tower.
+ assert.ok(blocks.some(b=>b.shape==='frame'&&b.bh>70))
+ assert.ok(blocks.filter(b=>b.shape==='twist'&&b.bh>50).length>=4)
+ assert.ok(blocks.some(b=>b.shape==='dome'&&b.bh===23)&&blocks.filter(b=>b.shape==='minaret').length>=4)
+ assert.ok(blocks.filter(b=>b.shape==='control').length>=2)
+ assert.ok(terrain(5,60,282)>terrain(5,60,240)+2) // sand arena rim
+ assert.equal(base(1,5).z,-248);assert.ok(base(1,5).y>4)
+ assert.ok(water(5,100,26)&&water(5,188,72)&&water(5,-198,198)&&!water(5,0,0)&&!water(5,188,0))
+ let m=new Match();m.add({});m.configure({mode:2,map:5,bots:9});assert.equal(m.pads.length,12)
+ for(let p of m.players)assert.ok(!blocks.some(b=>inside(b,p,1.6))&&!water(5,p.x,p.z))
+ step(m,600)
+ for(let p of m.players)assert.ok(Number.isFinite(p.x+p.y+p.z+p.hp)&&Math.abs(p.x)<=290&&Math.abs(p.z)<=290&&p.y<=112)
+})
+
+test('Neon Chongqing mountain city, rivers, bay and clear',()=>{
+ let blocks=layout(6)
+ assert.equal(bounds(6),290);assert.equal(ceiling(6),142)
+ assert.ok(blocks.length>220)
+ assert.ok(new Set(blocks.map(b=>b.shape)).size>=12)
+ assert.ok(new Set(blocks.map(b=>b.district)).size>=7)
+ assert.ok(Math.max(...blocks.map(b=>b.bh))>75)
+ assert.ok(blocks.every(b=>!water(6,b.x,b.z)&&b.cq===1))
+ for(let i=0;i<blocks.length;i++)for(let j=i+1;j<blocks.length;j++){
+  let a=blocks[i],b=blocks[j]
+  assert.ok(Math.abs(a.x-b.x)>=a.w+b.w||Math.abs(a.z-b.z)>=a.d+b.d)
+ }
+ // Drastic elevation, rotationally symmetric, dry land above water.
+ let hs=[]
+ for(let x=-280;x<=280;x+=14)for(let z=-280;z<=280;z+=14){
+  hs.push(terrain(6,x,z))
+  assert.ok(Math.abs(terrain(6,x,z)-terrain(6,-x,-z))<1e-9)
+  if(!water(6,x,z))assert.ok(terrain(6,x,z)>=1.2)
+ }
+ assert.ok(Math.max(...hs)>48&&Math.min(...hs)<0)
+ assert.ok(terrain(6,188,188)>38) // great mountain
+ // Two converging rivers + bay, island/avenues/ring decks dry.
+ assert.ok(water(6,150,82.5)&&water(6,150,-82.5)&&water(6,-150,82.5)&&water(6,-150,-82.5))
+ assert.ok(water(6,276,60)&&water(6,-276,40)) // bay / ocean edge
+ assert.ok(!water(6,0,0)&&!water(6,0,150)&&!water(6,150,0)&&!water(6,106,106))
+ // Buildings seated across wildly different base heights.
+ for(let b of blocks){
+  assert.ok(Number.isFinite(b.y0+b.bh+b.floors)&&b.floors>=2&&b.district)
+  assert.ok(Math.abs(b.h-(b.y0+b.bh))<1e-9&&b.h<ceiling(6))
+  assert.ok(b.y0<=terrain(6,b.x,b.z)+.01)
+ }
+ assert.ok(Math.max(...blocks.map(b=>b.y0))>42) // cliff-top bases
+ assert.ok(Math.min(...blocks.map(b=>b.y0))<8) // gorge/port bases
+ // Icons: sky-bridge towers, cliff terraces, monorail towers, pagodas, port.
+ assert.ok(blocks.filter(b=>b.district==='raffles'&&b.bh>55).length>=6)
+ assert.ok(blocks.filter(b=>b.shape==='terrace').length>=8)
+ assert.ok(blocks.filter(b=>b.shape==='mono').length>=2)
+ assert.ok(blocks.filter(b=>b.shape==='pagoda').length>=2)
+ assert.ok(blocks.filter(b=>b.district==='port').length>=8)
+ assert.equal(base(1,6).z,-248);assert.ok(base(1,6).y>20)
+ let m=new Match();m.add({});m.configure({mode:2,map:6,bots:9});assert.equal(m.pads.length,12)
+ for(let pad of m.pads)assert.ok(!water(6,pad.x,pad.z))
+ for(let p of m.players)assert.ok(!blocks.some(b=>inside(b,p,1.6))&&!water(6,p.x,p.z))
+ step(m,600)
+ for(let p of m.players)assert.ok(Number.isFinite(p.x+p.y+p.z+p.hp)&&Math.abs(p.x)<=290&&Math.abs(p.z)<=290&&p.y<=142)
+ // Dubai still present as its own map.
+ assert.ok(layout(5).length>210)
 })
 test('loopback HTTP sessions, replication, host permissions, handoff and capacity',async t=>{
  const s=createHost();s.listen(0,'127.0.0.1');await once(s,'listening')
