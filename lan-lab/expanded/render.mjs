@@ -1,4 +1,4 @@
-import {sin,cos,atan2,hypot,terrain,layout,base,dist,clamp,modes,maps,guns,water,items} from './arena.mjs'
+import {sin,cos,atan2,hypot,terrain,layout,base,dist,clamp,modes,maps,guns,water,items,bounds,ceiling} from './arena.mjs'
 import {obstruction} from './arena.mjs'
 import {initGPU} from './gpu.mjs'
 const c=document.querySelector('canvas'),g=c.getContext('2d')
@@ -246,6 +246,970 @@ function bunker(b){
   }
  }
 }
+
+// Neon Dubai v4 renderer: cyberpunk neon + sand arena; original procedural geometry, no copied assets.
+// Buildings sit on the heightfield (b.y0 seat, b.bh own height) on stone
+// podiums with a coherent facade system per district: ground-floor lobby
+// with doors/canopy/sign band, floor slab lines every 3.2 units, window
+// grids (lit/unlit, deterministic), balconies on residential districts,
+// parapets, rooftop AC/helipads/pools/tanks and beacons. Scenery: graded
+// segmented highways with sidewalks/crosswalks/signs/parked cars, creek
+// and lake shores, hedges, denser palms/canopy/cypress trees, boats.
+const dubaiPalettes={
+ downtown:[['#2e6f8e','#1d4a63','#7fd4e8'],['#3b7fa6','#26536e','#a8e6f5'],['#b06a3b','#7d4626','#ffd9a0'],['#4a6e8e','#314c63','#b8d8f0'],['#8e5aa8','#5d3a73','#e0b8ff'],['#2e8e7a','#1d6354','#a8f0dc']],
+ marina:[['#e8e4da','#b8b2a2','#ffffff'],['#dfe9ee','#aebfc8','#ffffff'],['#e6d9c8','#bfae94','#fff6e0'],['#cfdde8','#9ab2c4','#eaf6ff']],
+ palm:[['#e8dcc4','#c2b096','#fff6e0'],['#dfe9ee','#aebfc8','#ffffff'],['#e6cdb0','#bfa07e','#ffe8c8']],
+ park:[['#c9a86a','#96793f','#fff0c0'],['#7a9e6e','#52704a','#d8f0c8'],['#b08a5e','#7d5f3e','#f0dcb8']],
+ souk:[['#b08254','#82603a','#e0bc84'],['#c09a68','#8f6e44','#f0d4a0'],['#a87a4e','#77552f','#e8c898']],
+ villa:[['#e8dcc4','#c2b096','#fff6e0'],['#f0e2cc','#cbb694','#fffaf0'],['#e2cfae','#b89e78','#ffefce']],
+ neon:[['#1c2340','#121830','#22e6ff'],['#241a3e','#160f2c','#ff2ea6'],['#14283e','#0d1a2c','#ffb02e'],['#1a2e2a','#0f201c','#3dff9e']],
+ raffles:[['#2a4a6e','#1a3049','#7fd4e8'],['#3a2a5e','#241a3e','#ff9ad8'],['#1e4a4a','#123030','#5ff2d0']],
+ cqglass:[['#24506e','#16334a','#7fd4e8'],['#4a2a5e','#2e1a3e','#e0b8ff'],['#1e5e52','#123e36','#8ff0dc'],['#6e3a2a','#47241a','#ffc27a']],
+ cliff:[['#8a5a3a','#5e3c26','#ffca7a'],['#7a4a34','#4e2e20','#ffb02e'],['#96684a','#66452e','#ffe2ae']],
+ oldtown:[['#9a7a5a','#6b5238','#f0d4a0'],['#8a6a52','#5d4634','#e8c898'],['#a88868','#75604a','#fff0c0']],
+ hillside:[['#5a6e7a','#3c4c56','#b8d2e0'],['#6e5a6e','#4a3c4a','#e0b8e8'],['#4a6e5e','#2e4a3e','#a8f0c8']],
+ port:[['#4a5a66','#303e48','#9ab2c4'],['#6e4a3a','#472e24','#ffb08a'],['#3a5e6e','#243e4a','#7fd4e8']],
+ sand:[['#c99a5e','#9a713e','#ffe0ae'],['#bd8a52','#8a6238','#ffd9a0'],['#d4a868','#a67c46','#ffecbe']]}
+const dubaiNeon=['#22e6ff','#ff2ea6','#ffb02e','#3dff9e','#8a5cff','#ff5a3c']
+const neonOf=b=>dubaiNeon[Math.abs(Math.round(b.x*3+b.z*7+b.tint*2))%dubaiNeon.length]
+const dhash=(a,b,c)=>{let n=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return n-Math.floor(n)}
+function prism(o,y,h,w,d,n,taper,cols){
+ let ring=(dy,k)=>Array.from({length:n},(_,i)=>{let a=i*6.283185/n;return local(o,cos(a)*w*k,y+dy,sin(a)*d*k)})
+ let a=ring(0,1),b=ring(h,taper)
+ for(let i=0;i<n;i++){let j=(i+1)%n;face([a[i],a[j],b[j],b[i]],i%2?cols[1]:cols[0])}
+ face(b,cols[2]);face(a,cols[1])
+}
+function dubaiBands(o,b,cols,n=5){
+ kind=9
+ for(let i=1;i<=n;i++){
+  let f=i/(n+1),y=b.h*f,k=.96-.12*f
+  let nc=neonOf(b)
+  if(b.shape==='cyl'||b.shape==='spire')prism(o,y,.5,b.w*k,b.d*k,10,1,[nc,nc,nc])
+  else box(o,0,y,0,b.w*k,.45,b.d*k,nc,nc,nc)
+ }
+ kind=3
+}
+// Thin vertical band wrapped around a rectangle (floor slab line/parapet).
+function dubaiRing(o,y,w,d,color,th=.22){
+ kind=3
+ for(let s of [-1,1]){
+  face([[-w,y,s*d],[w,y,s*d],[w,y+th,s*d],[-w,y+th,s*d]].map(v=>local(o,...v)),color)
+  face([[s*w,y,-d],[s*w,y,d],[s*w,y+th,d],[s*w,y+th,-d]].map(v=>local(o,...v)),color)
+ }
+}
+function dubaiGroundFloor(o,b,cols,detail,dist){
+ // Stone podium/foundation filling from below the seat to a raised
+ // ground floor, so hillside buildings never float or sink.
+ kind=3
+ box(o,0,b.cq?-16:-4,0,b.w+1.7,b.cq?16.7:4.7,b.d+1.7,b.cq?'#5d5648':'#8a7a62',b.cq?'#403c32':'#6b5d49','#c9b896',.98) // cliff foundation
+ box(o,0,.55,0,b.w+2.3,.35,b.d+2.3,'#a89878','#84755c','#d8c8a4') // sidewalk slab
+ // Lobby: taller glazed ground floor with mullions.
+ box(o,0,.7,0,b.w+.32,2.9,b.d+.32,'#17384a','#102a3a','#3d7a96',.99)
+ if(detail<2&&dist>190)return
+ for(let s of [-1,1]){
+  let z=s*(b.d+.36)
+  // Double doors + side glass, canopy, lit sign band (generic, no text).
+  kind=3
+  for(let dx of [-.62,.62])
+   face([[dx-.55,.75,z],[dx+.55,.75,z],[dx+.55,3.15,z],[dx-.55,3.15,z]].map(v=>local(o,...v)),'#0e2a38')
+  kind=9
+  face([[-.06,.75,z],[.06,.75,z],[.06,3.15,z],[-.06,3.15,z]].map(v=>local(o,...v)),'#ffca7a')
+  box(o,0,3.3,s*(b.d+1.05),Math.min(b.w,3.4),.22,1.05,'#5a4a36','#453826','#8a7350')
+  kind=9;let nc=neonOf(b);box(o,0,3.62,s*(b.d+.4),Math.min(b.w*.8,3),.42,.1,nc,nc,nc)
+  box(o,0,3.28,s*(b.d+.38),2.6,.16,.08,nc,nc,nc);kind=3
+  // Steps down from the lobby to the sidewalk.
+  box(o,0,.32,s*(b.d+1.55),1.9,.3,.75,'#9a8a6e','#7a6c54','#c4b28e')
+  if(b.district==='souk'||b.district==='villa') // awning over the door
+   box(o,0,3.05,s*(b.d+.95),Math.min(b.w*.9,2.8),.14,.85,'#8e3b2e','#6e2c22','#c46a52')
+ }
+ if(detail<2&&dist>120)return
+ // Corner planters with hedges.
+ for(let i of [-1,1])for(let j of [-1,1]){
+  box(o,i*(b.w+1.35),.8,j*(b.d+1.35),.85,.55,.85,'#7a6a52','#5d5040','#a08c6a')
+  box(o,i*(b.w+1.35),1.32,j*(b.d+1.35),.95,.75,.95,'#2e6e3e','#1f522c','#4a9e5c',.8)
+ }
+}
+function dubaiWindows(o,b,cols,detail,dist){
+ // Window grid on the rectangular shafts; curved/twisted shapes rely on
+ // floor bands here and the WebGL shader grid. Deterministic lit pattern.
+ const rect={step:.86,slab:1,twin:.94,frame:.8,arch:.72,souk:1,villa:.7,dome:.58,terrace:.92,cliffhouse:.9,mono:.9,pagoda:.66}
+ if(!(b.shape in rect))return
+ if(detail<2&&dist>175)return
+ let floors=b.floors||Math.max(2,Math.round(b.h/3.2))
+ let stepF=b.h>62&&!b.cq?2:1,nx=Math.max(2,Math.min(detail<2?5:10,Math.round(b.w/(b.cq?.78:1.05))))
+ for(let f=1;f<floors;f+=stepF){
+  let y=f*(b.cq?2.9:3.2),frac=y/b.h
+  if(frac>rect[b.shape])break
+  let k=1,xoff=0,dk=1
+  if(b.shape==='step'){k=frac<.52?1:frac<.84?.72:.48;xoff=frac<.52?0:frac<.84?b.w*.18:-b.w*.1;dk=frac<.52?1:.78}
+  if(b.shape==='slab')dk=.62
+  if(b.shape==='frame'&&frac>.3&&frac<.82)continue // hollow centre
+  // Floor slab line.
+  if(detail>=2?f%2===0:true)dubaiRing({...o,x:o.x+xoff*Math.cos(o.yaw||0),z:o.z-xoff*Math.sin(o.yaw||0)},y-.12,b.w*k+.09,b.d*dk+.09,'#d8cdb4',.2)
+  for(let s of [-1,1]){
+   let z=s*(b.d*dk+.08)
+   let towers=b.shape==='twin'?[-b.w*.52,b.w*.52]:[xoff]
+   for(let tx of towers){
+    let tw=b.shape==='twin'?b.w*.46:b.w*k
+    for(let c=0;c<nx;c++){
+     let cx=tx+(nx===1?0:(c/(nx-1)*2-1)*tw*.72),ww=Math.min(.62,tw/nx*.58)
+     let lit=dhash(b.x*3+s,b.z*3+f*7,c*13+f)<.36
+     kind=lit?9:3
+     face([[cx-ww,y+.45,z],[cx+ww,y+.45,z],[cx+ww,y+2.05,z],[cx-ww,y+2.05,z]].map(v=>local(o,...v)),
+      lit?['#ffd9a0','#7df3ff','#ff9ad8','#ffe2ae'][Math.floor(dhash(c,f,b.tint)*4)]:'#0d1626')
+    }
+   }
+   if(b.cq&&detail>=2&&dist<210){ // AC units + mullions (finer facade resolution)
+    kind=3
+    for(let c=0;c<nx;c++)if(dhash(b.x+c*3,b.z+f,c)<.42)
+     box(o,xoff+(nx===1?0:(c/(nx-1)*2-1)*b.w*k*.72),y-.28,s*(b.d*dk+.42),.42,.5,.34,'#aeb8be','#7e8a92','#d8e2e8',.9)
+    for(let c=0;c<=nx;c++)box(o,xoff+(c/nx*2-1)*b.w*k*.86,y+1.2,s*(b.d*dk+.1),.07,2.2,.06,'#2c343c','#20262e','#4a565f')
+   }
+   // Balconies on residential districts every third floor.
+   if((b.district==='marina'||b.district==='palm'||b.district==='park'||b.cq)&&f%(b.cq?2:3)===0&&b.h>13){
+    kind=3
+    box(o,xoff,y+.25,s*(b.d*dk+.62),b.w*k*.66,.18,.62,'#e8e2d2','#b8b0a0','#ffffff')
+    box(o,xoff,y+.95,s*(b.d*dk+1.2),b.w*k*.66,.5,.07,'#7a94a4','#5a7484','#b8d2e0')
+    if(b.cq)for(let rI=-3;rI<=3;rI++)box(o,xoff+rI*b.w*k*.2,y+.62,s*(b.d*dk+1.2),.05,.72,.05,'#c8d4dc','#94a4ae','#eef4f8')
+   }
+  }
+ }
+ kind=3
+}
+function dubaiRoof(o,b,cols,detail,dist){
+ kind=3
+ let flat={slab:1,souk:1,villa:.7,frame:1}
+ if(b.shape==='step')dubaiRing({...o,x:o.x-b.w*.1*Math.cos(o.yaw||0),z:o.z+b.w*.1*Math.sin(o.yaw||0)},b.h-.55,b.w*.48+.1,b.d*.55+.1,'#cbbfa4',.55)
+ else if(b.shape==='twin')for(let s of [-1,1])
+  dubaiRing({...o,x:o.x+s*b.w*.52*Math.cos(o.yaw||0),z:o.z-s*b.w*.52*Math.sin(o.yaw||0)},b.h-.55,b.w*.46+.1,b.d+.1,'#cbbfa4',.55)
+ else if(flat[b.shape])dubaiRing(o,b.h*flat[b.shape]-.55,b.w+.1,b.d*(b.shape==='slab'?.62:1)+.1,'#cbbfa4',.55)
+ if(detail<2&&dist>200)return
+ let ry=b.shape==='villa'?b.h*.7:b.h
+ if(flat[b.shape]||b.shape==='step'||b.shape==='twin'){
+  // Rooftop AC units / vents, deterministic placement.
+  for(let i=0;i<3;i++){
+   let ax=(dhash(b.x,b.z,i*7)-.5)*b.w*1.1,az=(dhash(b.z,b.x,i*11)-.5)*b.d*1.1
+   box(o,ax,ry,az,.75,.8,.75,'#9aa4ac','#747e88','#c8d2da',.9)
+  }
+  if(b.h>34&&dhash(b.x*5,b.z*5,3)<.45){ // helipad
+   prism(o,ry+.02,.14,Math.min(b.w,b.d)*.62,Math.min(b.w,b.d)*.62,16,1,['#2c343c','#222a32','#3c464f'])
+   kind=9
+   box(o,-.55,ry+.18,0,.22,.06,1.7,'#ffe9a8','#ffe9a8','#fff6d8')
+   box(o,.55,ry+.18,0,.22,.06,1.7,'#ffe9a8','#ffe9a8','#fff6d8')
+   box(o,0,ry+.18,0,.55,.06,.22,'#ffe9a8','#ffe9a8','#fff6d8')
+   kind=3
+  }
+ }
+ if(b.shape==='villa'){ // roof pool + pergola
+  box(o,b.w*.3,ry+.05,0,b.w*.42,.3,b.d*.5,'#1f8fa8','#17758e','#7fd4e8')
+  for(let i of [-1,1])for(let j of [-1,1])box(o,-b.w*.45+i*.9,ry,j*b.d*.45,.14,1.7,.14,'#8a6a4a','#6b4f36','#b08c60')
+  box(o,-b.w*.45,ry+1.7,0,1.15,.16,b.d*.55,'#a85a3b','#7d4028','#d98a5e')
+ }
+ if(b.shape==='souk')prism(o,b.h,1.6,.85,.85,8,.92,['#8a9aa6','#667684','#c2d2dc']) // water tank
+ if(b.h>40){kind=9;box(o,0,b.h+.4,0,.32,.7,.32,'#ff5a4d','#ff5a4d','#ffc0b8');kind=3} // beacon
+}
+function dubaiTower(b,detail=1){
+ dubaiDetail=detail
+ b={...b,h:b.bh??b.h}
+ let o={x:b.x,z:b.z,y:b.y0||0,yaw:b.yaw||0}
+ let pal=dubaiPalettes[b.district]||dubaiPalettes.downtown
+ let cols=pal[b.tint%pal.length],[fc,sc,lc]=cols
+ let distEye=hypot(b.x-eye.x,b.z-eye.z)
+ if(distEye>400&&b.h<26)return
+ if(detail<2&&distEye>340&&b.h<20)return
+ kind=3
+ if(detail<2&&distEye>245){ // far LOD: seated silhouette + lit bands
+  box(o,0,-3,0,b.w,b.h+3,b.d,fc,sc,lc,.78);dubaiBands(o,b,cols,3);return
+ }
+ dubaiGroundFloor(o,b,cols,detail,distEye)
+ kind=3
+ switch(b.shape){
+ case 'spire':{
+  box(o,0,.4,0,17,2.4,17,'#8a6a4a','#6b4f36','#c9a06a',.95)
+  let tiers=[[9,26,.86],[7.4,24,.8],[5.6,22,.72],[4,18,.6],[2.4,12,.42]],y=1.2
+  for(let [w,h,t] of tiers){prism(o,y,h,w,w,8,t,cols);y+=h}
+  // Stepped buttress wings spiralling up the needle (3 wings, neon tips).
+  for(let wing=0;wing<3;wing++)for(let k=0;k<6;k++){
+   let a=wing*2.094+k*.32,r=8.6-k*1.05,wy=2+k*11
+   box({...o,yaw:a},r,wy,0,3.4-k*.34,11.5,1.5,fc,sc,lc,.9)
+   kind=9;box({...o,yaw:a},r+3.2-k*.3,wy+5.4,0,.34,2.2,.5,neonOf(b),neonOf(b),'#ffffff');kind=3
+  }
+  kind=9;for(let ry of [30,56,82])prism(o,ry,.65,10.6-ry*.075,10.6-ry*.075,16,1,[neonOf(b),neonOf(b),neonOf(b)]);kind=3
+  kind=9;prism(o,y,7,.8,.8,6,.08,[lc,lc,lc]);kind=3
+  dubaiBands(o,{...b,h:88},cols,8);break}
+ case 'step':{
+  box(o,0,-1,0,b.w,b.h*.55+1,b.d,fc,sc,lc,.94)
+  box(o,b.w*.18,b.h*.52,0,b.w*.72,b.h*.34,b.d*.78,fc,sc,lc,.9)
+  box(o,-b.w*.1,b.h*.84,0,b.w*.48,b.h*.17,b.d*.55,sc,sc,lc,.82)
+  break}
+ case 'twist':{
+  let n=6
+  for(let i=0;i<n;i++){
+   let t={...o,yaw:o.yaw+i*.15},k=1-i*.07
+   box(t,0,-1+b.h*i/n,0,b.w*k,b.h/n+1,b.d*k,i%2?sc:fc,sc,lc,.96)
+  }
+  kind=9;box({...o,yaw:o.yaw+.9},0,b.h,0,b.w*.4,.6,b.d*.4,lc,lc,lc);kind=3
+  dubaiBands(o,b,cols,5);break}
+ case 'cyl':{
+  prism(o,-1,b.h+1,b.w,b.d,12,.82,cols)
+  prism(o,b.h-1.5,2,b.w*.86,b.d*.86,12,.7,[sc,sc,lc])
+  dubaiBands(o,b,cols,6);break}
+ case 'sail':{
+  let n=9
+  for(let i=0;i<n;i++){
+   let f=i/n,k=Math.sin(Math.PI*(.1+.78*f))*(1-f*.32)
+   box(o,Math.sin(f*2.4)*b.w*.42-b.w*.18,-1+b.h*f,0,Math.max(.6,b.w*k),b.h/n+1,b.d*(1-f*.6),i%2?sc:fc,sc,lc,.94)
+  }
+  // Curved mast spine + neon sail edge.
+  for(let i=0;i<7;i++){
+   let f=i/7
+   box(o,Math.sin(f*2.4)*b.w*.42-b.w*.18+b.w*.52,-1+b.h*f,0,.42,b.h/7+1,.42,sc,sc,lc)
+   kind=9;box(o,Math.sin(f*2.4)*b.w*.42-b.w*.18-b.w*.55,-1+b.h*f,0,.3,b.h/7+1,.3,neonOf(b),neonOf(b),'#ffffff');kind=3
+  }
+  kind=9;box(o,Math.sin(2.2)*b.w*.34,b.h*.98,0,.35,3.4,.35,lc,lc,lc,.2);kind=3
+  dubaiBands(o,b,cols,4);break}
+ case 'frame':{
+  for(let s of [-1,1])box(o,s*b.w*.68,-1,0,b.w*.3,b.h+1,b.d,fc,sc,lc,.92)
+  box(o,0,b.h*.82,0,b.w,b.h*.19,b.d,fc,sc,lc,.96)
+  box(o,0,b.h*.3,0,b.w*.42,b.h*.5,b.d*.5,sc,sc,lc,.98)
+  kind=9;box(o,0,b.h*.9,0,b.w*.8,.55,b.d+.15,lc,lc,lc)
+  for(let s of [-1,1])box(o,s*b.w*.5,b.h*.55,0,.4,b.h*.62,b.d+.18,neonOf(b),neonOf(b),'#ffffff')
+  box(o,0,b.h*.24,0,b.w*.62,.45,b.d+.18,neonOf(b),neonOf(b),'#ffffff');kind=3;break}
+ case 'arch':{
+  for(let s of [-1,1])box(o,s*b.w*.7,-1,0,b.w*.28,b.h*.78+1,b.d,fc,sc,lc,.9)
+  for(let i=0;i<5;i++){
+   let f=i/4,a=Math.PI*f
+   box({...o,roll:(f-.5)*1.1},cos(a)*b.w*.7,b.h*(.74+.24*Math.sin(a)),0,b.w*.34,b.h*.09,b.d,i%2?sc:fc,sc,lc)
+  }
+  kind=9;box(o,0,b.h*.97,0,b.w*.3,.6,b.d+.15,lc,lc,lc);kind=3;break}
+ case 'twin':{
+  for(let s of [-1,1]){
+   box(o,s*b.w*.52,-1,0,b.w*.46,b.h+1,b.d,fc,sc,lc,.86)
+   box(o,s*b.w*.52,b.h-1,b.w*.4,1.6,b.d*.8,sc,sc,lc,.7)
+  }
+  box(o,0,b.h*.72,0,b.w*.6,b.h*.1,b.d*.7,sc,sc,lc)
+  break}
+ case 'dome':{
+  box(o,0,-1,0,b.w,b.h*.62+1,b.d,fc,sc,lc,.96)
+  prism(o,b.h*.6,b.h*.2,b.w*.92,b.d*.92,10,.78,cols)
+  prism(o,b.h*.78,b.h*.17,b.w*.7,b.d*.7,10,.45,[lc,sc,lc])
+  kind=9;box(o,0,b.h*.95,0,.3,b.h*.14,.3,lc,lc,lc,.15);kind=3;break}
+ case 'slab':{
+  box(o,0,-1,0,b.w,b.h+1,b.d*.62,fc,sc,lc,.92)
+  for(let i=-2;i<=2;i++)box(o,i*b.w*.38,0,b.d*.34,.32,b.h,b.d*.2,sc,sc,lc,.95)
+  break}
+ case 'souk':{
+  box(o,0,-1,0,b.w,b.h+1,b.d,'#b08254','#82603a','#e0bc84',.97)
+  box(o,0,b.h-.5,0,b.w+.35,.65,b.d+.35,'#5d8a7a','#44685c','#8fb8a6',.98)
+  if(b.tint%2)prism(o,b.h,b.h*.32,b.w*.5,b.d*.5,8,.25,['#4a9e8f','#2f6e62','#b8ffe8'])
+  kind=9;box(o,0,b.h*.45,0,b.w+.12,.45,b.d+.12,'#ffca7a','#ffca7a','#ffe2ae');kind=3
+  // Wind tower (barjeel) with open slots, old-town silhouette.
+  box(o,b.w*.42,b.h,0,1.15,b.h*.52,1.15,'#c09a68','#8f6e44','#f0d4a0',.96)
+  kind=9;for(let s of [-1,1])box(o,b.w*.42,b.h*1.38,s*.6,.8,b.h*.2,.12,neonOf(b),neonOf(b),'#ffffff');kind=3
+  break}
+ case 'villa':{
+  box(o,0,-1,0,b.w,b.h*.72+1,b.d,'#e8dcc4','#c2b096','#fff6e0',.98)
+  box(o,0,b.h*.7,0,b.w+.3,b.h*.34,b.d+.3,'#a85a3b','#7d4028','#d98a5e',.08)
+  kind=9;box(o,0,b.h*.38,0,b.w+.1,.4,b.d+.1,'#ffe2ae','#ffe2ae','#fff0c0');kind=3;break}
+ case 'minaret':{
+  prism(o,-1,b.h*.78,b.w,b.d,10,.8,cols)
+  prism(o,b.h*.76,b.h*.1,b.w*1.5,b.d*1.5,10,.9,[sc,sc,lc]) // balcony ring
+  prism(o,b.h*.85,b.h*.15,b.w*.85,b.d*.85,10,.12,['#2e8e7a','#1d6354','#a8f0dc']) // cap
+  kind=9;box(o,0,b.h*.99,0,.26,1.6,.26,neonOf(b),neonOf(b),'#ffffff');kind=3;break}
+ case 'control':{
+  prism(o,-1,b.h*.8,b.w*.62,b.d*.62,10,.72,cols)
+  box(o,0,b.h*.8,0,b.w*1.25,b.h*.14,b.d*1.25,'#17384a','#102a3a','#7fd4e8',.55) // glass cab
+  kind=9;box(o,0,b.h*.87,0,b.w*1.3,.45,b.d*1.3,neonOf(b),neonOf(b),'#ffffff')
+  box(o,0,b.h*.95,0,.24,b.h*.12,.24,'#ff5a4d','#ff5a4d','#ffc0b8');kind=3;break}
+ case 'terrace':{ // stacked cliffside tiers, each with lit edge + roof
+  let n=6
+  for(let i=0;i<n;i++){
+   let f=i/n,k=1-f*.34
+   box(o,(i%2?.7:-.7),-1+b.h*f,0,b.w*k,b.h/n+1,b.d*k,i%2?sc:fc,sc,lc,.96)
+   kind=9;box(o,(i%2?.7:-.7),b.h*(f+1/n)-.35,b.d*k+.12,b.w*k,.34,.14,neonOf(b),neonOf(b),'#ffffff')
+   box(o,(i%2?.7:-.7),b.h*(f+1/n)-.35,-b.d*k-.12,b.w*k,.34,.14,'#ffb02e','#ffb02e','#ffe2ae');kind=3
+   box(o,(i%2?.7:-.7),b.h*(f+1/n)-.1,0,b.w*k+.3,.28,b.d*k+.3,'#3a2e26','#2a201a','#5d4a3a',.98) // tiled tier roof
+  }
+  break}
+ case 'cliffhouse':{
+  box(o,0,-1,0,b.w,b.h*.72+1,b.d,fc,sc,lc,.97)
+  box(o,b.w*.24,b.h*.7,0,b.w*.72,b.h*.32,b.d*.8,sc,sc,lc,.94)
+  box(o,0,b.h*.7,0,b.w+.4,.5,b.d+.4,'#4a3a30','#342820','#6e5848',.98)
+  box(o,b.w*.24,b.h,0,b.w*.8,.5,b.d*.88,'#3a2e26','#2a201a','#5d4a3a',.98)
+  kind=9;box(o,0,b.h*.42,b.d+.14,b.w*.8,.4,.12,neonOf(b),neonOf(b),'#ffffff');kind=3;break}
+ case 'mono':{ // tower with a monorail slot punched through at mid-height
+  box(o,0,-1,0,b.w,b.h*.44+1,b.d,fc,sc,lc,.94)
+  for(let s of [-1,1])box(o,s*b.w*.72,b.h*.43,0,b.w*.28,b.h*.17,b.d,fc,sc,lc,.94)
+  box(o,0,b.h*.6,0,b.w,b.h*.41,b.d,fc,sc,lc,.9)
+  kind=9;box(o,0,b.h*.435,0,b.w+.16,.5,b.d+.16,neonOf(b),neonOf(b),'#ffffff')
+  box(o,0,b.h*.6,0,b.w+.16,.5,b.d+.16,'#ffb02e','#ffb02e','#ffe2ae');kind=3
+  dubaiBands(o,b,cols,5);break}
+ case 'pagoda':{
+  let n=5
+  for(let i=0;i<n;i++){
+   let f=i/n,k=1-f*.42
+   box(o,0,-1+b.h*f,0,b.w*k,b.h/n*.82+1,b.d*k,i%2?sc:fc,sc,lc,.96)
+   box(o,0,b.h*(f+.82/n),0,b.w*k+.9,b.h/n*.2,b.d*k+.9,'#6e2e2e','#4e2020','#a85a4a',.12) // upturned eave tier
+   kind=9;box(o,0,b.h*(f+.82/n)-.3,b.d*k+.95,b.w*k+.9,.3,.14,'#ffb02e','#ffb02e','#ffe2ae');kind=3
+  }
+  kind=9;box(o,0,b.h,0,.3,3.2,.3,neonOf(b),neonOf(b),'#ffffff');kind=3;break}
+ default:{
+  box(o,0,-1,0,b.w,b.h+1,b.d,fc,sc,lc,.86)
+  box(o,0,b.h-1.2,0,b.w*.8,1.4,b.d*.8,sc,sc,lc,.7)}
+ }
+ dubaiWindows(o,b,cols,detail,distEye)
+ dubaiRoof(o,b,cols,detail,distEye)
+ // Holographic billboard (generic glyph bars, no text/brands) on tall towers.
+ if(b.h>27&&distEye<300&&dhash(b.x,b.z,99)<.55){
+  let nc=neonOf(b),s=dhash(b.z,b.x,7)<.5?-1:1,by=b.h*(.55+dhash(b.x,b.z,5)*.25)
+  kind=9
+  box(o,0,by,s*(b.d+.55),Math.min(b.w*1.15,6.5),4.6,.16,nc,nc,nc)
+  box(o,0,by,s*(b.d+.66),Math.min(b.w*.92,5.2),3.7,.1,'#0a1024','#0a1024','#141c3c')
+  for(let r=0;r<3;r++)box(o,(dhash(b.x,r,3)-.5)*2,by+1.1-r*1.05,s*(b.d+.74),
+   1.6+dhash(b.z,r,9)*2.6,.42,.07,r?nc:'#ffffff',r?nc:'#ffffff','#ffffff')
+  kind=3
+ }
+ if(b.cq&&b.h>18&&distEye<330){ // vertical neon sign panel + corner edge trim
+  let nc=neonOf(b),s=dhash(b.z,b.x,17)<.5?-1:1
+  kind=9
+  box(o,s*(b.w+.42),b.h*.34,0,.18,b.h*.52,1.15,nc,nc,'#ffffff')
+  box(o,s*(b.w+.55),b.h*.34,0,.1,b.h*.44,.8,'#0a1024','#0a1024','#141c3c')
+  for(let r=0;r<6;r++)box(o,s*(b.w+.62),b.h*(.16+r*.075),0,.07,.85,.5,r%2?nc:'#ffffff',r%2?nc:'#ffffff','#ffffff')
+  for(let i of [-1,1])for(let j of [-1,1])box(o,i*b.w,b.h*.06,j*b.d,.16,b.h*.88,.16,nc,nc,'#ffffff')
+  kind=3
+ }
+ // Sand drift banked against the podium (deterministic side, Dubai only).
+ if(!b.cq&&distEye<260&&dhash(b.x*7,b.z*7,4)<.6){
+  kind=8;let s=dhash(b.z,b.x,11)<.5?-1:1
+  prism({...o,x:o.x+s*(b.w+2.6)*cos(o.yaw),z:o.z-s*(b.w+2.6)*sin(o.yaw),y:-.6,yaw:o.yaw+s*.4},
+   0,1.6+dhash(b.x,b.z,6)*1.8,3.6,b.d*.95,7,.08,['#d9a05e','#bd8550','#eec27e']);kind=3
+ }
+}
+let dubaiDetail=1
+// type: 0 palm, 1 canopy, 2 cypress, 3 hedge (true kept as canopy).
+function dubaiTree(x,z,h,type=0,map=5){
+ if(dubaiDetail<2&&hypot(x-eye.x,z-eye.z)>300)return
+ if(water(map,x,z))return
+ let y=terrain(map,x,z),o={x,z,y:y-.3,yaw:x*.37+z*.19}
+ kind=0
+ if(type===true)type=1
+ if(type===3){box(o,0,0,0,2.6,1.15,.85,'#2e6e3e','#1f522c','#4a9e5c',.85);return}
+ box(o,0,0,0,.34,h,.34,'#7a4a28','#5d3820','#96603a',.62)
+ if(type===1){
+  box(o,0,h*.68,0,2.6,h*.52,2.6,'#2e7d46','#1f5c33','#57a864',.55)
+  box(o,0,h*1.02,0,1.8,h*.44,1.8,'#3a9e57','#287a42','#74c98a',.35)
+ }else if(type===2){
+  prism(o,h*.25,h*.95,1.15,1.15,7,.12,['#1f5c33','#17452a','#3a8a52'])
+ }else for(let i=0;i<8;i++){
+  let t={...o,yaw:i*6.283/8+x}
+  face([[0,h,0],[-1.3,h+1.1,3.2],[0,h-1.2,6.4],[1.3,h+1,3.2]].map(v=>local(t,...v)),i%2?'#1b7252':'#35a05e')
+ }
+}
+function dubaiBoat(x,z,yaw,s=1){
+ if(dubaiDetail<2&&hypot(x-eye.x,z-eye.z)>330)return
+ let o={x,z,y:-1.35,yaw}
+ kind=0
+ box(o,0,0,0,1.5*s,1.1*s,4.6*s,'#e8eef2','#9fb4c0','#ffffff',.55)
+ box(o,0,.9*s,-.6*s,1.1*s,1*s,2.2*s,'#2e6f8e','#1d4a63','#7fd4e8',.8)
+ box(o,0,1*s,1.2*s,.14*s,7*s,.14*s,'#c9b896','#a08c66','#e8dcc0')
+ face([local(o,0,7.8*s,1.2*s),local(o,0,1.6*s,1.2*s),local(o,0,1.6*s,4.6*s)],'#fff6e0')
+ kind=9;box(o,0,.55*s,-4.4*s,1*s,.3*s,.3*s,'#ffca7a','#ffca7a','#ffe2ae');kind=0
+}
+function dubaiParked(x,z,yaw,color,map=5){
+ if(dubaiDetail<2&&hypot(x-eye.x,z-eye.z)>240)return
+ let o={x,z,y:terrain(map,x,z)+.55,yaw}
+ kind=0
+ box(o,0,0,0,1.05,.62,2.5,color,color,color,.9)
+ box(o,0,.55,-.15,.88,.55,1.35,'#16283a','#101e2e','#4a7a96',.8)
+ for(let i of [-1,1])for(let j of [-1,1])box(o,i*.95,-.55,j*1.55,.28,.62,.5,'#14181e','#0c0f14','#2c343e',.85)
+ kind=9;box(o,0,.12,-2.52,.8,.2,.07,'#fff2c8','#fff2c8','#fffbe8');kind=0
+}
+function dubaiSign(x,z,yaw,map=5){
+ if(dubaiDetail<2&&hypot(x-eye.x,z-eye.z)>280)return
+ let o={x,z,y:terrain(map,x,z),yaw}
+ kind=0
+ box(o,0,0,0,.18,5.4,.18,'#6a7884','#4a5560','#94a4b2')
+ box(o,0,4.1,0,2.6,1.25,.14,'#1d6e4a','#155238','#2e8e62')
+ kind=9;box(o,0,4.55,-.1,2.1,.22,.06,'#ffffff','#ffffff','#ffffff')
+ box(o,-.5,3.95,-.1,1.1,.18,.06,'#ffe9a8','#ffe9a8','#fff6d8');kind=0
+}
+
+// --- v4 cyberpunk arena layer: avenues + elevated ring/diagonal
+// expressways with neon light trails, enclosing sandstone arena wall
+// with road gates, neon arches, plaza combat rings, sand lots/drifts.
+// Visual only (collision blocks are the pillars/grandstands/buildings);
+// distance-culled so Canvas2D stays sane, WebGL gets the full glow.
+function dubaiCyber(detail=1){
+ const neon=dubaiNeon,far=(x,z,d)=>detail<2&&hypot(x-eye.x,z-eye.z)>d
+ const tNow=(typeof performance!=='undefined'?performance.now():0)/1000
+ // Ground avenues flanking downtown (x=+-64) + cross avenues (z=+-64).
+ kind=1
+ for(let s of [-1,1])for(let z=-276;z<276;z+=24){
+  if(far(64*s,z+12,430))continue
+  box({x:64*s,y:terrain(5,64*s,z+12)-.3,z:z+12},0,0,0,7.5,.32,12.4,'#23242e','#1b1c26','#30323e')
+ }
+ for(let t of [-1,1])for(let x=-96;x<96;x+=24){
+  if(far(x+12,64*t,430))continue
+  box({x:x+12,y:terrain(5,x+12,64*t)-.3,z:64*t},0,0,0,12.4,.32,7.5,'#23242e','#1b1c26','#30323e')
+ }
+ // Neon lane lines + moving light trails on highways and avenues.
+ kind=9
+ for(let s of [-1,1])for(let z=-280;z<=280;z+=20){
+  if(far(64*s,z,380))continue
+  box({x:64*s-7.2,y:terrain(5,64*s,z)+.08,z},0,0,0,.26,.09,6,neon[0],neon[0],neon[0])
+  box({x:64*s+7.2,y:terrain(5,64*s,z)+.08,z},0,0,0,.26,.09,6,neon[1],neon[1],neon[1])
+ }
+ for(let i=0;i<26;i++){ // light trails streaming down the main highway
+  let z=((i*47+tNow*46)%560)-280,s=i%2?1:-1
+  if(far(8*s,z,420))continue
+  box({x:8*s,y:terrain(5,0,z)+.35,z},0,0,0,.5,.22,7,s>0?neon[0]:neon[1],s>0?neon[0]:neon[1],'#ffffff')
+ }
+ for(let i=0;i<18;i++){
+  let z=((i*61+tNow*38)%552)-276,s=i%2?1:-1
+  if(far(64*s,z,420))continue
+  box({x:64*s,y:terrain(5,64*s,z)+.35,z},0,0,0,.45,.2,6,s>0?neon[2]:neon[3],s>0?neon[2]:neon[3],'#ffffff')
+ }
+ // Elevated ring expressway (r=132, deck y~21) + diagonal expressways
+ // from the arena plaza to the corners, on neon-lit pylons.
+ kind=3
+ for(let i=0;i<48;i++){
+  let a=i*Math.PI/24,x=cos(a)*132,z=sin(a)*132
+  if(far(x,z,520))continue
+  let o={x,y:20.6+2.4*sin(a*2),z,yaw:-a}
+  box(o,0,0,0,5.2,.7,8.8,'#2a2c3a','#1e202c','#3c3f52')
+  kind=9
+  box(o,-5.1,.45,0,.3,.3,8.8,neon[i%2],neon[i%2],neon[i%2])
+  box(o,5.1,.45,0,.3,.3,8.8,neon[(i+1)%2],neon[(i+1)%2],neon[(i+1)%2])
+  kind=3
+  if(i%4===0&&!far(x,z,360)){
+   let gy=water(5,x,z)?-1.5:terrain(5,x,z)
+   box({x,y:gy,z},0,0,0,1.5,o.y-gy,1.5,'#4a4258','#38304a','#665c7c')
+   kind=9;box({x,y:gy+3,z},0,0,0,1.7,.5,1.7,neon[4],neon[4],neon[4]);kind=3
+  }
+ }
+ for(let s of [-1,1])for(let t of [-1,1])for(let k=0;k<9;k++){
+  let d=58+k*21,x=s*d*.707,z=t*d*.707
+  if(far(x,z,520))continue
+  let o={x,y:17+k*1.15,z,yaw:s*t*.785}
+  box(o,0,0,0,4.6,.65,10.6,'#2a2c3a','#1e202c','#3c3f52')
+  kind=9;box(o,-4.5,.42,0,.28,.28,10.6,neon[k%2],neon[k%2],neon[k%2])
+  box(o,4.5,.42,0,.28,.28,10.6,neon[(k+1)%2],neon[(k+1)%2],neon[(k+1)%2]);kind=3
+  if(k%3===1&&!far(x,z,340)){
+   let gy=water(5,x,z)?-1.5:terrain(5,x,z)
+   box({x,y:gy,z},0,0,0,1.4,o.y-gy,1.4,'#4a4258','#38304a','#665c7c')
+  }
+ }
+ // Neon arches over the highways (combat-lane gates / choke markers).
+ for(let z of [-196,-72,72,196]){
+  if(far(0,z,460))continue
+  let y=terrain(5,0,z)
+  for(let s of [-1,1]){
+   box({x:20*s,y,z},0,0,0,1.1,17,1.1,'#3a3450','#2a2640','#544c70')
+   kind=9;box({x:20*s,y:y+8,z},0,0,0,1.3,15,.5,neon[0],neon[0],neon[0]);kind=3
+  }
+  box({x:0,y:y+16.4,z},0,0,0,21,1.15,1.15,'#3a3450','#2a2640','#544c70')
+  kind=9;box({x:0,y:y+15.6,z},0,0,0,20,.5,.5,neon[1],neon[1],neon[1])
+  box({x:0,y:y+17.8,z},0,0,0,3.2,1.5,.4,neon[2],neon[2],'#ffffff');kind=3
+ }
+ // Enclosing sandstone arena wall with neon crown + road gates.
+ for(let side=0;side<4;side++)for(let i=-11;i<12;i++){
+  let c=i*25,x=side<2?c:(side===2?-286:286),z=side<2?(side===0?-286:286):c
+  let gate=side<2?Math.abs(c)<30:Math.abs(Math.abs(c)-150)<30
+  if(gate)continue
+  let gy=water(5,x,z)?-1.5:terrain(5,x,z),o={x,y:gy-1,z,yaw:side<2?0:Math.PI/2}
+  if(!far(x,z,560))box(o,0,0,0,12.6,10.5,2.2,'#a87c4c','#84603a','#cfa468',.92)
+  kind=9;box(o,0,10.6,0,12.6,.55,2.5,neon[(i+side)%2],neon[(i+side)%2],neon[(i+side)%2]);kind=3
+ }
+ for(let [gx,gz] of [[0,-286],[0,286],[-286,-150],[-286,150],[286,-150],[286,150]]){
+  if(far(gx,gz,560))continue
+  let gy=water(5,gx,gz)?-1.5:terrain(5,gx,gz),alongX=gz===286||gz===-286
+  for(let s of [-1,1]){
+   let x=alongX?gx+26*s:gx,z=alongX?gz:gz+26*s
+   box({x,y:gy-1,z},0,0,0,3,21,3,'#8a653e','#6b4e30','#b8905c')
+   kind=9;box({x,y:gy+20.4,z},0,0,0,3.4,1.1,3.4,neon[2],neon[2],'#ffffff');kind=3
+  }
+ }
+ // Central arena plaza: neon combat rings around the spire.
+ kind=9
+ for(let [r,nc] of [[30,neon[0]],[38,neon[1]],[46,neon[2]]])
+  prism({x:0,z:0,y:terrain(5,0,0)+.32,yaw:0},0,.28,r,r,36,.985,[nc,nc,nc])
+ kind=3
+ // Sand lots and drift fields in the sand/park districts.
+ kind=8
+ for(let s of [1,-1])for(let i=0;i<16;i++){
+  let x=s*(140+((i*53)%128)),z=s*(140+((i*71)%128))
+  if(water(5,x,z)||far(x,z,400))continue
+  prism({x,z,y:terrain(5,x,z)-.5,yaw:i*2.3},0,2.2+(i%4)*1.3,13+(i%3)*5,8+(i%4)*3,7,.05,
+   ['#dfa963','#c48c4e','#f2cd8a'])
+ }
+ for(let i=0;i<14;i++)for(let t of [-1,1]){
+  let x=-252+i*39,z=262*t
+  if(far(x,z,460))continue
+  prism({x,z,y:terrain(5,x,z)-.8,yaw:i*1.3},0,4.5+(i%3)*2,17,10,7,.05,
+   ['#dfa963','#c48c4e','#f2cd8a'])
+ }
+ kind=0
+}
+
+// --- v4 iconic Dubai layer (original procedural interpretations):
+// fountain plaza jets, sail-hotel causeways, palm frond/crescent sand
+// readable from above, eye bridges over the creek, elevated metro with
+// stations + moving train, airport runway. Visual only, LOD-culled.
+function dubaiIcons(detail=1){
+ const neon=dubaiNeon,far=(x,z,d)=>detail<2&&hypot(x-eye.x,z-eye.z)>d
+ const tNow=(typeof performance!=='undefined'?performance.now():0)/1000
+ // Fountain plaza: concentric jet rings around the spire.
+ kind=9
+ for(let ring=0;ring<3;ring++){
+  let r=13+ring*5.5,n=14+ring*6
+  for(let i=0;i<n;i++){
+   let a=i*6.283/n+ring*.4,x=cos(a)*r,z=sin(a)*r
+   if(far(x,z,320))continue
+   let hgt=3.2+2.6*Math.abs(sin(tNow*1.4+i*.7+ring))
+   box({x,y:terrain(5,0,0)+.4,z,yaw:-a},0,0,0,.32,hgt,.32,
+    ring%2?neon[1]:neon[0],ring%2?neon[1]:neon[0],'#ffffff')
+  }
+ }
+ kind=3
+ // Sail-hotel causeways: road decks over the lagoon to each palm island,
+ // neon-edged, on pylons; island sand apron under the sail tower.
+ for(let s of [-1,1]){
+  for(let x=104;x<188;x+=14){
+   if(far(s*x,0,480))continue
+   box({x:s*x,y:2.2,z:0},0,0,0,7.2,.6,6.4,'#2a2c3a','#1e202c','#3c3f52')
+   kind=9;box({x:s*x,y:2.85,z:-6.2},0,0,0,7.2,.3,.3,neon[0],neon[0],neon[0])
+   box({x:s*x,y:2.85,z:6.2},0,0,0,7.2,.3,.3,neon[1],neon[1],neon[1]);kind=3
+   if(x%28===20)box({x:s*x,y:-1.5,z:0},0,0,0,1.4,3.8,1.4,'#4a4258','#38304a','#665c7c')
+  }
+  kind=8;prism({x:188*s,z:0,y:.2,yaw:0},0,1.1,17,17,20,.97,['#e2bc7e','#c9a05e','#f2d49c']);kind=3
+  // Palm fronds + crescent in sand, clear from above.
+  kind=8
+  for(let f=0;f<5;f++){
+   let a=(f-2)*.52
+   for(let k=1;k<=4;k++){
+    let r=13+k*10.5,x=188*s-s*cos(a+(k-1)*.13)*r,z=sin(a+(k-1)*.13)*r
+    if(far(x,z,520))continue
+    prism({x,z,y:.1,yaw:-a},0,.9,7.5,4.6,8,.94,['#e2bc7e','#c9a05e','#f2d49c'])
+   }
+  }
+  for(let i=0;i<16;i++){
+   let a=(i/15-.5)*2.3,x=188*s+s*cos(a)*80,z=sin(a)*80
+   if(far(x,z,560))continue
+   prism({x,z,y:.1,yaw:-a},0,1,8.6,5,8,.94,['#e2bc7e','#c9a05e','#f2d49c'])
+  }
+  kind=3
+ }
+ // Eye bridges over the creek: vertical neon ring + deck (rotational pair).
+ for(let s of [-1,1]){
+  let cx=122*s,cz=26*sin(cx*.011)+8*sin(cx*.027)
+  if(far(cx,cz,560))continue
+  box({x:cx,y:1.6,z:cz},0,0,0,4.6,.7,21,'#2a2c3a','#1e202c','#3c3f52')
+  for(let i=0;i<20;i++){
+   let a=i*Math.PI/10,x=cx+cos(a)*17,y=19+sin(a)*17
+   kind=i%2?9:3
+   box({x,y,z:cz,yaw:0,roll:a},0,0,0,5.6,1.15,1.15,
+    i%2?neon[0]:'#3a3450',i%2?neon[0]:'#2a2640',i%2?'#ffffff':'#544c70')
+  }
+  kind=3
+  for(let t of [-1,1])box({x:cx+15*t,y:-1.5,z:cz},0,0,0,1.8,7,1.8,'#4a4258','#38304a','#665c7c')
+ }
+ // Elevated metro along the highway (x=29): track, pylons, stations
+ // with canopies, and a moving neon-window train.
+ kind=3
+ for(let z=-272;z<272;z+=16){
+  if(far(29,z+8,500))continue
+  box({x:29,y:13.6,z:z+8},0,0,0,2.6,.55,8.2,'#33364a','#262838','#4a4e66')
+  kind=9;box({x:26.3,y:14.1,z:z+8},0,0,0,.24,.24,8.2,neon[0],neon[0],neon[0]);kind=3
+  if(z%48===0&&!far(29,z,380))box({x:29,y:terrain(5,29,z),z},0,0,0,1.3,13.6-terrain(5,29,z),1.3,'#4a4258','#38304a','#665c7c')
+ }
+ for(let z of [-196,-64,64,196]){
+  if(far(29,z,500))continue
+  let y=terrain(5,29,z)
+  box({x:29,y:12.2,z},0,0,0,5.4,.7,17,'#8a7a62','#6b5d49','#c9b896') // platform
+  for(let s of [-1,1])box({x:29+4.6*s,y:12.8,z},0,0,0,.5,5.4,.5,'#3a3450','#2a2640','#544c70')
+  box({x:29,y:18,z},0,0,0,6.4,.5,18,'#2c2a44','#201e34','#464266') // canopy
+  kind=9;box({x:29,y:17.4,z},0,0,0,6.6,.4,18.2,neon[1],neon[1],neon[1])
+  box({x:29,y:15.6,z},0,0,0,.3,1.6,7,neon[2],neon[2],'#ffffff');kind=3 // station sign band
+ }
+ { // train: sleek cars streaming the line, wraps at the gates
+  let tz=((tNow*34)%544)-272
+  if(!far(29,tz,560)){
+   for(let c=0;c<4;c++){
+    let o={x:29,y:14.6,z:tz-c*13}
+    box(o,0,0,0,2.1,2.5,6,'#dfe6ee','#aebcc8','#ffffff',.72)
+    kind=9;box(o,0,1.5,0,2.2,.85,5.8,neon[0],neon[0],'#ffffff')
+    box(o,0,.35,0,2.2,.4,5.8,neon[1],neon[1],neon[1]);kind=3
+   }
+  }
+ }
+ // Airport runway in the sand district (rotational pair) + threshold lights.
+ for(let s of [1,-1]){
+  let cx=224*s,cz=158*s
+  if(far(cx,cz,560)||water(5,cx,cz))continue
+  let o={x:cx,y:terrain(5,cx,cz)+.15,z:cz,yaw:s*.6}
+  kind=1;box(o,0,0,0,7,.3,42,'#23242e','#1b1c26','#30323e');kind=9
+  for(let i=-5;i<=5;i++)for(let e of [-1,1])
+   box(o,6.8*e,.35,i*8,.4,.3,2.2,neon[2],neon[2],'#ffffff')
+  for(let i=-4;i<=4;i++)box(o,0,.35,i*9.5,.55,.3,4.4,'#ffffff','#ffffff','#ffffff')
+  kind=3
+ }
+ kind=0
+}
+function dubaiScenery(detail=1){
+ dubaiDetail=detail
+ // Graded segmented highways following the terrain (bridge over creek),
+ // with sidewalks, lane dashes, crosswalks and signs.
+ kind=1
+ for(let z=-288;z<288;z+=24){
+  let y=terrain(5,0,z+12)
+  box({x:0,y:y-.32,z:z+12},0,0,0,17,.34,12.4,'#2c2f3a','#23262f','#3a3e4a')
+  for(let s of [-1,1])box({x:19.6*s,y:terrain(5,19.6*s,z+12)-.14,z:z+12},0,0,0,2.4,.3,12.4,'#b8a888','#97876a','#d8c8a4')
+ }
+ for(let t of [-1,1])for(let x=-216;x<216;x+=24){
+  let y=terrain(5,x+12,150*t)
+  box({x:x+12,y:y-.32,z:150*t},0,0,0,12.4,.34,16,'#2c2f3a','#23262f','#3a3e4a')
+  for(let s of [-1,1])box({x:x+12,y:terrain(5,x+12,150*t+18.6*s)-.14,z:150*t+18.6*s},0,0,0,12.4,.3,2.4,'#b8a888','#97876a','#d8c8a4')
+ }
+ for(let t of [-1,1])for(let q=0;q<4;q++)for(let i=0;i<5;i++){
+  let a=q*Math.PI/2+i*.22,x=cos(a)*36,z=150*t+sin(a)*36
+  box({x,y:terrain(5,x,z)-.1+i*.12,z,yaw:-a},0,0,0,4.6,.35,7,'#333743','#282c36','#454b5a')
+ }
+ kind=9
+ for(let z=-280;z<=280;z+=16)for(let s of [-1,1])
+  box({x:8.5*s,y:terrain(5,0,z)+.06,z},0,0,0,.28,.08,3.4,'#ffe9a8','#ffe9a8','#fff6d8')
+ for(let x=-208;x<=208;x+=16)for(let t of [-1,1])if(Math.abs(x)>22)
+  box({x,y:terrain(5,x,150*t)+.06,z:150*t},0,0,0,3.4,.08,.28,'#ffe9a8','#ffe9a8','#fff6d8')
+ // Crosswalks at both interchanges.
+ for(let t of [-1,1])for(let i=-3;i<=3;i++){
+  box({x:i*4.4,y:terrain(5,0,150*t-24)+.07,z:150*t-24},0,0,0,1.5,.07,3.2,'#f2f2ea','#f2f2ea','#ffffff')
+  box({x:i*4.4,y:terrain(5,0,150*t+24)+.07,z:150*t+24},0,0,0,1.5,.07,3.2,'#f2f2ea','#f2f2ea','#ffffff')
+ }
+ kind=0
+ for(let z=-264;z<=264;z+=36)for(let s of [-1,1]){
+  if(Math.abs(Math.abs(z)-150)<24||detail<2&&hypot(18*s-eye.x,z-eye.z)>300)continue
+  let y=terrain(5,18*s,z)
+  box({x:18*s,y,z},0,0,0,.22,7,.22,'#4a5560','#37424c','#6a7884')
+  kind=9;box({x:18*s,y:y+7,z},0,0,0,.65,.4,.65,'#ffca7a','#ffca7a','#ffe2ae');kind=0
+ }
+ for(let t of [-1,1]){dubaiSign(23,150*t-34,0);dubaiSign(-23,150*t+34,Math.PI)}
+ dubaiSign(23,-96,0);dubaiSign(-23,96,Math.PI)
+ // Parked cars along the downtown side streets.
+ const carCols=['#c8ccd2','#8e2f2f','#2e4a6e','#3a3f46','#d8d2c4','#5e7a8a','#a86a2e']
+ for(let z=-252;z<=252;z+=42)for(let s of [-1,1]){
+  if(Math.abs(Math.abs(z)-150)<30||Math.abs(z)<34)continue
+  dubaiParked(25.5*s,z+(s>0?13:0),s>0?0:Math.PI,carCols[Math.abs(z/42+s*3)%7|0])
+ }
+ // Creek bridge rails and pylons on the main highway.
+ kind=3
+ let bridgeY=terrain(5,0,0)
+ for(let s of [-1,1]){
+  box({x:17.4*s,y:bridgeY+.2,z:0},0,0,0,.4,1.6,24,'#8a9aa6','#667684','#c2d2dc')
+  box({x:12*s,y:-1.6,z:0},0,0,0,2.2,bridgeY+1.8,3,'#7a8a96','#5a6a76','#aabcc6',.85)
+ }
+ // Plaza pool ring around the spire.
+ kind=2
+ prism({x:0,z:0,y:terrain(5,0,0)+.04,yaw:0},0,.22,24,24,24,.99,['#1f8fa8','#1b7f96','#ffb347'])
+ kind=1
+ prism({x:0,z:0,y:terrain(5,0,0)+.12,yaw:0},0,.2,19,19,24,.99,['#c9a86a','#a8874f','#e8d0a0'])
+ // Sunset reflection streaks on creek, lakes, lagoons and marina basins.
+ kind=9
+ for(let x=-250;x<=250;x+=22){
+  if(Math.abs(x)<26)continue
+  let cz=26*sin(x*.011)+8*sin(x*.027)
+  box({x,y:-1.28,z:cz+((x*7)%9)-4,yaw:.3*sin(x)},0,0,0,5.5,.07,.55,x%44?'#22e6ff':'#ff2ea6',x%44?'#22e6ff':'#ff2ea6','#ffffff')
+ }
+ for(let s of [-1,1])for(let i=0;i<10;i++){
+  let a=i*6.283/10+s
+  box({x:188*s+cos(a)*70,y:-1.28,z:sin(a)*70,yaw:-a},0,0,0,6,.07,.6,'#ff9a4d','#ff9a4d','#ffc27a')
+ }
+ for(let [cx,cz] of [[-198,198],[198,-198],[168,-84],[-168,84]])for(let i=0;i<8;i++){
+  let a=i*6.283/8
+  box({x:cx+cos(a)*26,y:-1.28,z:cz+sin(a)*26,yaw:-a},0,0,0,5,.07,.55,'#ff9a4d','#ff9a4d','#ffc27a')
+ }
+ kind=0
+ // Trees, denser and varied: highway palms + cypress, creek banks, lake
+ // shores, palm islands, marina, park hills, souk, hedges.
+ for(let z=-268;z<=268;z+=15)for(let s of [-1,1])
+  if(Math.abs(Math.abs(z)-150)>23)dubaiTree(22.5*s,z+(s>0?7:0),7.5+((z*13)%3),((z/15|0)%5===0)?2:0)
+ for(let x=-248;x<=248;x+=17){
+  if(Math.abs(x)<30)continue
+  let cz=26*sin(x*.011)+8*sin(x*.027)
+  for(let t of [-1,1])if(!water(5,x,cz+23*t))dubaiTree(x,cz+23*t,7+((x*7)%3),t>0?1:0)
+ }
+ for(let [lx,lz] of [[168,-84],[-168,84]]){
+  for(let i=0;i<22;i++){
+   let a=i*6.283/22,r=41+(i%3)*4
+   dubaiTree(lx+cos(a)*r,lz+sin(a)*r,7+(i%4),i%3===0?1:i%5===0?2:0)
+  }
+  for(let i=0;i<10;i++){
+   let a=i*6.283/10+.4
+   dubaiTree(lx+cos(a)*54,lz+sin(a)*54,6.5,3)
+  }
+ }
+ for(let s of [-1,1]){
+  for(let i=0;i<20;i++){let a=i*6.283/20;dubaiTree(188*s+cos(a)*47,sin(a)*47,8+(i%3),i%3===0?1:0)}
+  for(let i=0;i<14;i++){let a=(i/13-.5)*2.1;dubaiTree(188*s+s*cos(a)*72,sin(a)*72,7.5+(i%4),0)}
+  for(let f=0;f<5;f++)for(let k=0;k<3;k++){
+   let a=(f-2)*.52+k*.1,r=22+k*11
+   dubaiTree(188*s-s*cos(a)*r+4,sin(a)*r+4,6.5,0)
+  }
+ }
+ for(let [cx,cz] of [[-198,198],[198,-198]])for(let i=0;i<18;i++){
+  let a=-1.6+i*.19
+  dubaiTree(cx+cos(a)*60,cz+sin(a)*60,7.5+(i%3),i%4===0?1:i%6===0?2:0)
+ }
+ for(let s of [1,-1])for(let i=0;i<8;i++)for(let j=0;j<8;j++){
+  let x=s*(146+i*18+((i*31+j*17)%9)),z=s*(146+j*18+((i*13+j*29)%9))
+  if(Math.abs(x)<282&&Math.abs(z)<282&&!water(5,x,z))
+   dubaiTree(x,z,7+((i+j)%4),(i+j)%5===0?2:1)
+ }
+ for(let sx of [-1,1])for(let sz of [-1,1])for(let i=0;i<8;i++)
+  dubaiTree(sx*(88+i*8),sz*(54+(i%3)*17),6.5,i%3===0?3:i%2)
+ for(let i=0;i<16;i++){let a=i*6.283/16;dubaiTree(cos(a)*27,sin(a)*27,6.5,i%2?3:0)} // plaza ring
+ // Boats: marina basins, lagoons, lakes, creek.
+ for(let [cx,cz] of [[-198,198],[198,-198]])for(let i=0;i<9;i++){
+  let a=i*6.283/9+cx
+  dubaiBoat(cx+cos(a)*(24+(i%3)*9),cz+sin(a)*(24+(i%3)*9),-a+1.57,.9+(i%3)*.25)
+ }
+ for(let s of [-1,1])for(let i=0;i<6;i++){
+  let a=i*6.283/6+s*2
+  dubaiBoat(188*s+cos(a)*70,sin(a)*70,-a+1.57,1)
+ }
+ for(let [lx,lz] of [[168,-84],[-168,84]])for(let i=0;i<5;i++){
+  let a=i*6.283/5+lx
+  dubaiBoat(lx+cos(a)*17,lz+sin(a)*17,-a+1.57,.8)
+ }
+ for(let x of [-150,-70,70,150])dubaiBoat(x,26*sin(x*.011)+8*sin(x*.027),x>0?1.57:-1.57,.85)
+ // Desert dune ridges on park corners and outer rims, seated on terrain.
+ kind=8
+ for(let s of [1,-1])for(let i=0;i<12;i++){
+  let x=s*(196+((i*47)%82)),z=s*(196+((i*61)%82))
+  if(!water(5,x,z))prism({x,z,y:terrain(5,x,z)-1,yaw:i*1.7},0,7+(i%4)*2.4,17+(i%3)*6,11+(i%4)*4,7,.06,
+   ['#d9a05e','#bd8550','#eec27e'])
+ }
+ for(let i=0;i<10;i++)for(let t of [-1,1]){
+  let x=-240+i*53,z=278*t
+  prism({x,z,y:terrain(5,x,z)-1,yaw:i},0,8+(i%3)*3,24,13,7,.06,['#d9a05e','#bd8550','#eec27e'])
+ }
+ kind=0
+ dubaiCyber(detail)
+ dubaiIcons(detail)
+}
+
+// --- Neon Chongqing scenery (original procedural): converging-river
+// bridges (arch / suspension / double-deck), sky bridges, monorail through
+// buildings, cable cars, switchback cliff roads, stair terraces, port
+// cranes/docks, mist banks, vertical signs, trees, boats. Visual only.
+function cqScenery(detail=1){
+ dubaiDetail=detail
+ const neon=dubaiNeon,far=(x,z,d)=>detail<2&&hypot(x-eye.x,z-eye.z)>d
+ const tNow=(typeof performance!=='undefined'?performance.now():0)/1000
+ const deck=(x,y,z,w,d,yaw=0,col='#2a2c3a')=>{kind=3;box({x,y,z,yaw},0,0,0,w,.7,d,col,'#1e202c','#454a66')}
+ const pylon=(x,z,top)=>{let gy=water(6,x,z)?-2:terrain(6,x,z);kind=3;box({x,y:gy,z},0,0,0,1.6,top-gy,1.6,'#4a4258','#38304a','#665c7c')}
+ // Avenue + ring + outer-ring road decks following graded terrain.
+ kind=1
+ for(let z=-288;z<288;z+=24){let y=terrain(6,0,z+12);box({x:0,y:y-.32,z:z+12},0,0,0,15,.34,12.4,'#262833','#1c1e28','#363a48')}
+ for(let x=-288;x<288;x+=24){let y=terrain(6,x+12,0);box({x:x+12,y:y-.32,z:0},0,0,0,12.4,.34,15,'#262833','#1c1e28','#363a48')}
+ for(let i=0;i<64;i++){
+  let a=i*Math.PI/32,x=cos(a)*150,z=sin(a)*150
+  if(far(x,z,540))continue
+  deck(x,terrain(6,x,z)-.3,z,7.6,15,-a)
+  kind=9;box({x,y:terrain(6,x,z)+.25,z,yaw:-a},-7.4,0,0,.3,.3,15,neon[i%2],neon[i%2],neon[i%2])
+  box({x,y:terrain(6,x,z)+.25,z,yaw:-a},7.4,0,0,.3,.3,15,neon[(i+1)%2],neon[(i+1)%2],neon[(i+1)%2]);kind=3
+  if(i%8===0)pylon(x,z,terrain(6,x,z))
+ }
+ for(let i=0;i<72;i++){
+  let a=i*Math.PI/36,x=cos(a)*228,z=sin(a)*228
+  if(far(x,z,560))continue
+  deck(x,terrain(6,x,z)-.3,z,6.4,20,-a)
+  if(i%9===0)pylon(x,z,terrain(6,x,z))
+ }
+ // Bridges over the river arms: arch, suspension and double-deck types.
+ const bridge=(cx,cz,yaw,type)=>{
+  if(far(cx,cz,580))return
+  let y=26
+  deck(cx,y,cz,5.5,34,yaw)
+  if(type===2)deck(cx,y+7,cz,4.6,34,yaw,'#33364a') // double deck
+  kind=9
+  box({x:cx,y:y+.7,z:cz,yaw},-5.4,0,0,.32,.32,34,neon[0],neon[0],neon[0])
+  box({x:cx,y:y+.7,z:cz,yaw},5.4,0,0,.32,.32,34,neon[1],neon[1],neon[1]);kind=3
+  if(type===0){ // arch ribs
+   for(let i=0;i<13;i++){
+    let f=i/12,off=(f-.5)*62,ay=y-4+Math.sin(f*Math.PI)*17
+    for(let s of [-1,1])box({x:cx+sin(yaw)*off+cos(yaw)*5.6*s,y:ay,z:cz+cos(yaw)*off-sin(yaw)*5.6*s,yaw,roll:(f-.5)*1.5},0,0,0,.8,1.1,6.4,i%2?'#ff5a3c':'#c23a2e','#8e2a20','#ff9a7a')
+   }
+  }else{ // suspension towers + cables
+   for(let e of [-1,1])for(let s of [-1,1]){
+    let tx=cx+sin(yaw)*26*e+cos(yaw)*6*s,tz=cz+cos(yaw)*26*e-sin(yaw)*6*s
+    box({x:tx,y:-2,z:tz},0,0,0,1.7,y+24,1.7,'#3a3450','#2a2640','#5d5480')
+    kind=9;box({x:tx,y:y+22,z:tz},0,0,0,2,.8,2,neon[2],neon[2],'#ffffff');kind=3
+   }
+   kind=9
+   for(let i=0;i<=16;i++){
+    let f=i/16,off=(f-.5)*52,cy=y+3+Math.pow(Math.abs(f-.5)*2,2)*19
+    for(let s of [-1,1])box({x:cx+sin(yaw)*off+cos(yaw)*6*s,y:cy,z:cz+cos(yaw)*off-sin(yaw)*6*s,yaw},0,0,0,.22,.22,3.4,neon[0],neon[0],'#ffffff')
+   }
+   kind=3
+  }
+  pylon(cx+sin(yaw)*30,cz+cos(yaw)*30,y);pylon(cx-sin(yaw)*30,cz-cos(yaw)*30,y)
+ }
+ // River arms run along z=+-.55x; bridges cross them perpendicular-ish.
+ for(let s of [-1,1])for(let t of [-1,1]){
+  bridge(150*s,82.5*s*t,Math.atan2(1,.55*t)+(s<0?Math.PI:0),s*t>0?0:1)
+  bridge(228*s,125.4*s*t,Math.atan2(1,.55*t)+(s<0?Math.PI:0),2)
+  bridge(96*s,52.8*s*t,Math.atan2(1,.55*t)+(s<0?Math.PI:0),1)
+ }
+ // Sky bridges: horizontal decks linking the central towers + clusters.
+ const skyBridge=(x1,z1,x2,z2,y)=>{
+  let mx=(x1+x2)/2,mz=(z1+z2)/2,len=hypot(x2-x1,z2-z1),yaw=Math.atan2(x2-x1,z2-z1)
+  if(far(mx,mz,560))return
+  deck(mx,y,mz,3.2,len/2,yaw,'#2e3a4e')
+  kind=9
+  box({x:mx,y:y+.8,z:mz,yaw},-3.1,0,0,.3,.5,len/2,neon[0],neon[0],'#ffffff')
+  box({x:mx,y:y+.8,z:mz,yaw},3.1,0,0,.3,.5,len/2,neon[1],neon[1],'#ffffff')
+  for(let f=-.4;f<=.41;f+=.2)box({x:mx+sin(yaw)*len*f,y:y+1.6,z:mz+cos(yaw)*len*f,yaw},0,0,0,2.6,1.7,.18,'#7df3ff','#7df3ff','#ffffff')
+  kind=3
+ }
+ skyBridge(42,42,42,-42,86);skyBridge(-42,42,-42,-42,86)
+ skyBridge(42,42,-42,42,80);skyBridge(42,-42,-42,-42,80)
+ skyBridge(42,42,68,34,70);skyBridge(-42,-42,-68,-34,70)
+ skyBridge(176,196,128,128,92);skyBridge(-176,-196,-128,-128,92)
+ skyBridge(196,-150,150,-104,88);skyBridge(-196,150,-150,104,88)
+ // Monorail: elevated loop through the mono towers, moving train.
+ kind=3
+ for(let i=0;i<72;i++){
+  let a=i*Math.PI/36,x=cos(a)*186,z=sin(a)*186,y=58+9*sin(a*2)
+  if(far(x,z,560))continue
+  box({x,y,z,yaw:-a},0,0,0,2.4,.55,16.4,'#33364a','#262838','#4a4e66')
+  kind=9;box({x,y:y+.55,z,yaw:-a},-2.3,0,0,.24,.24,16.4,neon[3],neon[3],neon[3]);kind=3
+  if(i%9===0)pylon(x,z,y)
+ }
+ {let a=(tNow*.045)%6.283,x=cos(a)*186,z=sin(a)*186,y=58+9*sin(a*2)+2.2
+  if(!far(x,z,580))for(let c=0;c<4;c++){
+   let aa=a-c*.07,o={x:cos(aa)*186,y:58+9*sin(aa*2)+2.2,z:sin(aa)*186,yaw:-aa}
+   box(o,0,0,0,2.1,2.5,6,'#dfe6ee','#aebcc8','#ffffff',.72)
+   kind=9;box(o,0,1.5,0,2.2,.85,5.8,neon[0],neon[0],'#ffffff')
+   box(o,0,.35,0,2.2,.4,5.8,neon[1],neon[1],neon[1]);kind=3
+  }}
+ // Cable cars across the rivers (two lines, moving cabins).
+ for(let [x1,z1,x2,z2] of [[70,120,150,40],[-70,-120,-150,-40],[120,-70,40,-150],[-120,70,-40,150]]){
+  let y1=terrain(6,x1,z1)+26,y2=terrain(6,x2,z2)+26
+  for(let [tx,tz,ty] of [[x1,z1,y1],[x2,z2,y2]]){
+   if(far(tx,tz,540))continue
+   box({x:tx,y:terrain(6,tx,tz),z:tz},0,0,0,1.2,ty-terrain(6,tx,tz),1.2,'#4a4258','#38304a','#665c7c')
+   kind=9;box({x:tx,y:ty,z:tz},0,0,0,2.6,.7,2.6,neon[2],neon[2],'#ffffff');kind=3
+  }
+  kind=9
+  for(let i=0;i<=14;i++){
+   let f=i/14,x=x1+(x2-x1)*f,z=z1+(z2-z1)*f,y=y1+(y2-y1)*f-Math.sin(f*Math.PI)*5
+   if(!far(x,z,540))box({x,y,z},0,0,0,.18,.18,.18,'#cfe8f2','#cfe8f2','#ffffff')
+  }
+  kind=3
+  for(let c=0;c<3;c++){
+   let f=((tNow*.03+c/3)%1),x=x1+(x2-x1)*f,z=z1+(z2-z1)*f,y=y1+(y2-y1)*f-Math.sin(f*Math.PI)*5-4.4
+   if(far(x,z,540))continue
+   box({x,y,z},0,0,0,1.9,2.3,1.9,'#e84a6e','#b83252','#ffb8c8',.86)
+   kind=9;box({x,y:y+1.1,z},0,0,0,2,.7,2,neon[0],neon[0],'#ffffff');kind=3
+   box({x,y:y+2.3,z},0,0,0,.24,2.2,.24,'#8a94a0','#646e78','#c2ccd4')
+  }
+ }
+ // Switchback cliff roads + stair/escalator terraces on the mountains.
+ for(let s of [1,-1])for(let k=0;k<7;k++){
+  let x=s*(128+k*13),z=s*(196-k*9),y=terrain(6,x,z)
+  if(far(x,z,480))continue
+  deck(x,y+.4,z,5,13,s*.7)
+  kind=9;box({x,y:y+1.1,z,yaw:s*.7},-4.8,0,0,.28,.28,13,neon[2],neon[2],neon[2]);kind=3
+  let x2=s*(196-k*9),z2=s*(-128-k*13),y2=terrain(6,x2,z2)
+  if(!far(x2,z2,480))deck(x2,y2+.4,z2,5,13,-s*.7)
+ }
+ for(let s of [1,-1])for(let k=0;k<9;k++){ // glowing stair terraces
+  let x=s*(74+k*7),z=s*(104+k*5),y=terrain(6,x,z)
+  if(far(x,z,440))continue
+  box({x,y:y-.4,z,yaw:s*.6},0,0,0,6.5,.8,3.4,'#6b5a48','#4e4034','#9a8468')
+  kind=9;box({x,y:y+.15,z,yaw:s*.6},0,0,1.6,6.5,.3,.3,neon[4],neon[4],'#ffffff');kind=3
+ }
+ // Port: cranes, container stacks, docks on the bay.
+ for(let s of [-1,1])for(let z of [-160,-80,0,80,160]){
+  let x=258*s
+  if(far(x,z,560))continue
+  deck(x,3.2,z,10,22,0,'#3c4652')
+  for(let e of [-1,1])box({x:x+6*e,y:3,z:z-14},0,0,0,1.1,26,1.1,'#c86a2e','#96501f','#ffb27a')
+  box({x,y:28.6,z:z-14},0,0,0,11,1.4,1.6,'#c86a2e','#96501f','#ffb27a')
+  box({x:x+16*s,y:28.6,z:z-14},0,0,0,16,.9,.9,'#c86a2e','#96501f','#ffb27a')
+  kind=9;box({x:x+24*s,y:20,z:z-14},0,0,0,.22,16,.22,neon[2],neon[2],'#ffffff');kind=3
+  const cc=['#c23a3a','#2e6ea8','#2ea86e','#c88a2e','#6e4aa8']
+  for(let i=0;i<6;i++)box({x:x-4+(i%3)*5.4,y:3.8+Math.floor(i/3)*2.7,z:z+8},0,0,0,2.5,2.6,6,cc[(i+z/80+8)%5],cc[(i+z/80+8)%5],cc[(i+z/80+8)%5])
+ }
+ // Mist banks over rivers/bay + neon reflections.
+ kind=8
+ for(let i=0;i<22;i++){
+  let a=i*2.4,r=86+(i%5)*36,x=cos(a)*r,z=sin(a)*r
+  if(far(x,z,520))continue
+  prism({x,z,y:2+(i%3)*3.4,yaw:a},0,1.5,30+(i%4)*9,11+(i%3)*5,10,.96,['#b8d4de','#9ab8c6','#e2f0f4'])
+ }
+ kind=9
+ for(let x=-250;x<=250;x+=24)for(let t of [-1,1]){
+  if(Math.abs(x)<28)continue
+  box({x,y:-1.55,z:.55*x*t+((x*7)%9)-4,yaw:.5*t},0,0,0,6,.07,.6,x%48?neon[0]:neon[1],x%48?neon[0]:neon[1],'#ffffff')
+ }
+ kind=0
+ // Trees on hillsides/riverbanks, boats on rivers/bay, signs, parked cars.
+ for(let i=0;i<130;i++){
+  let a=i*2.39996,r=58+((i*67)%216),x=cos(a)*r,z=sin(a)*r
+  if(!water(6,x,z))dubaiTree(x,z,6.5+(i%4),i%3===0?1:i%5===0?2:i%7===0?3:0,6)
+ }
+ for(let s of [-1,1])for(let i=0;i<7;i++){
+  let x=s*(86+i*28)
+  dubaiBoat(x,.55*x,-1.07,1.15);dubaiBoat(x,-.55*x,1.07,1)
+  dubaiBoat(276*s,-180+i*58,s>0?0:Math.PI,1.5)
+ }
+ for(let z=-224;z<=224;z+=56)for(let s of [-1,1]){
+  dubaiSign(19*s,z,0,6);dubaiSign(z,19*s,Math.PI/2,6)
+  if(Math.abs(z)>40)dubaiParked(17.5*s,z+18,s>0?0:Math.PI,['#c8ccd2','#8e2f2f','#2e4a6e','#d8d2c4'][Math.abs(z/56)%4],6)
+ }
+ // Arena rim: cliff wall segments with neon crown at the bounds.
+ for(let side=0;side<4;side++)for(let i=-11;i<12;i++){
+  let c=i*25,x=side<2?c:(side===2?-286:286),z=side<2?(side===0?-286:286):c
+  if(side<2?Math.abs(c)<30:Math.abs(c)<30)continue
+  let gy=water(6,x,z)?-2:terrain(6,x,z),o={x,y:gy-2,z,yaw:side<2?0:Math.PI/2}
+  if(!far(x,z,580))box(o,0,0,0,12.6,15,2.6,'#4e4a56','#383440','#6e687c',.9)
+  kind=9;box(o,0,15.2,0,12.6,.55,2.9,neon[(i+side)%2],neon[(i+side)%2],neon[(i+side)%2]);kind=3
+ }
+ kind=0
+}
+function cqGround(x,z,i,j){
+ if(Math.abs(x)<16||Math.abs(z)<16)return (i+j)%2?'#262833':'#2e303c'
+ let h=terrain(6,x,z),r=hypot(x,z)
+ if(Math.abs(r-150)<12||Math.abs(r-228)<10)return (i+j)%2?'#262833':'#30323e'
+ let nearWater=water(6,x+11,z)||water(6,x-11,z)||water(6,x,z+11)||water(6,x,z-11)
+ if(nearWater&&h<4)return '#8a7a62' // gorge shore / dock edge
+ if(h>38)return ['#4e5e52','#42524a','#5a6c5c'][(i*7+j*17)%3] // misty mountain green
+ if(h>26)return ['#3e5e46','#35523e','#486c50'][(i*7+j*17+i*j)%3]
+ if(h>16)return ['#5a6e4e','#4e6244','#667a56'][(i*7+j*17)%3]
+ if(r<46)return (i+j)%2?'#3a4054':'#454c62' // confluence plaza
+ if(Math.abs(x)>240)return ['#5d5648','#4e483e','#6b6354'][(i*7+j*17)%3] // port concrete
+ return ['#4a4e5c','#424654','#525664','#3c404e'][(i*7+j*17+i*j)%4] // city pavement
+}
+
+function dubaiGround(x,z,i,j){
+ if(Math.abs(x)<19||Math.abs(Math.abs(z)-150)<18||Math.abs(Math.abs(x)-64)<9||(Math.abs(Math.abs(z)-64)<9&&Math.abs(x)<104))return (i+j)%2?'#23242e':'#2a2b36'
+ let h=terrain(5,x,z)
+ let nearWater=water(5,x+11,z)||water(5,x-11,z)||water(5,x,z+11)||water(5,x,z-11)
+ if(nearWater&&h<2.2)return '#e8cf9e' // beach / shore
+ if(h>11)return ['#b89a62','#a8895a','#c4a86e'][(i*7+j*17)%3] // sandy hilltop rock
+ if(h>7)return ['#7d9e58','#8aa862','#72924e'][(i*7+j*17+i*j)%3] // sand-green hillside
+ for(let s of [-1,1])if(hypot(x-188*s,z)<56)return (i+j)%2?'#69a85e':'#7ab86a'
+ if(x*z>0&&Math.abs(x)>138&&Math.abs(z)>138)
+  return Math.abs(x)>238||Math.abs(z)>238?['#d9a05e','#c98f57','#e2ac68'][(i*7+j*17)%3]
+   :['#5d9e52','#6cae5e','#548f4a'][(i*7+j*17+i*j)%3]
+ if(Math.abs(x)>246||Math.abs(z)>246)return ['#d9a05e','#c98f57','#e2ac68'][(i*7+j*17)%3]
+ if(hypot(x,z)<30)return (i+j)%2?'#c9a86a':'#d9ba7e'
+ // Creek valley banks green; downtown pavement blocks; souk sand.
+ let cz=26*sin(x*.011)+8*sin(x*.027)
+ if(Math.abs(z-cz)<34&&Math.abs(x)>24)return ['#6a9e58','#5d8f4e','#77aa62'][(i*7+j*17)%3]
+ if(Math.abs(x)<128&&Math.abs(z)<262)return ['#a8906c','#9c8462','#b49c74','#8f7a58'][(i*7+j*17+i*j)%4]
+ return ['#cfa468','#dda95e','#c29558','#d8b078'][(i*7+j*17+i*j)%4] // sand districts
+}
 function coast(map){
  kind=8
  for(let i=0;i<62;i++){
@@ -269,7 +1233,9 @@ function coast(map){
 }
 function sky(map){
  let grad=g.createLinearGradient(0,0,0,Y)
- grad.addColorStop(0,['#236298','#456397','#642d60'][map]);grad.addColorStop(.68,'#79c4d8');grad.addColorStop(1,'#ffdda0')
+ if(map===6){grad.addColorStop(0,'#050a1e');grad.addColorStop(.45,'#14284a');grad.addColorStop(.78,'#5e2a52');grad.addColorStop(1,'#ff6a4d')}
+ else if(map===5){grad.addColorStop(0,'#070b26');grad.addColorStop(.5,'#2c1850');grad.addColorStop(.82,'#8e2a5e');grad.addColorStop(1,'#ff7a3c')}
+ else{grad.addColorStop(0,['#236298','#456397','#642d60'][map]);grad.addColorStop(.68,'#79c4d8');grad.addColorStop(1,'#ffdda0')}
  rect(0,0,W,H,grad);dot(.76*W,.54*Y,Y*.23,'#fff4c4')
  for(let j=0;j<2;j++){
   let pts=[[0,Y+3]]
@@ -309,16 +1275,17 @@ export function render(state,p,ui){
   }
  }
  if(gpu)g.clearRect(0,0,W,H)
- else sky(map%3)
+ else sky(map>=5?map:map%3)
  faces=[]
  function flush(){faces.sort((a,b)=>b[0]-a[0]);for(let [,v,col]of faces)polygon(v,col);faces=[]}
  if(!gpu?.useStatic(map+':'+demo+':'+ui.quality)){
  let pal=[['#55865e','#609363','#6e9a62'],['#8ab6c6','#9bc6d5','#b0d1db'],['#a45e47','#b9704e','#cd8459']][map]
  let grid=[]
- const step=gpu&&!demo&&ui.quality!==0?5:10
- for(let x=-150;x<=150;x+=step){
+ const step=demo?10:gpu&&ui.quality!==0?(map>=5?7:5):map>=5?13:10
+ const extent=demo?150:bounds(map)+14
+ for(let x=-extent;x<=extent;x+=step){
   let row=[]
-  for(let z=-150;z<=150;z+=step)row.push([x,demo?0:terrain(map,x,z),z])
+  for(let z=-extent;z<=extent;z+=step)row.push([x,demo?0:terrain(map,x,z),z])
   grid.push(row)
  }
  for(let i=0;i<grid.length-1;i++)for(let j=0;j<grid.length-1;j++){
@@ -326,7 +1293,7 @@ export function render(state,p,ui){
   let wet=water(map,v[0][0]+step/2,v[0][2]+step/2)
   kind=wet?2:1
   if(map===3&&gpu)v=v.map(([x,y,z])=>[x,wet?0:2,z])
-  face(v,demo?((i+j)%2?'#31495a':'#344d5c'):wet?((i+j)%2?'#217d9e':'#2084a4'):(pal||['#a25d45','#bc744e','#cc8959'])[(i*7+j*17+i*j)%3])
+  face(v,demo?((i+j)%2?'#31495a':'#344d5c'):wet?((i+j)%2?'#17758e':'#1c8299'):map===6&&!demo?cqGround(v[0][0]+step/2,v[0][2]+step/2,i,j):map===5&&!demo?dubaiGround(v[0][0]+step/2,v[0][2]+step/2,i,j):(pal||['#a25d45','#bc744e','#cc8959'])[(i*7+j*17+i*j)%3])
  }
  flush()
  if(demo){
@@ -343,10 +1310,11 @@ export function render(state,p,ui){
    for(let j of [-1,1])for(let x of [40,120])box({x:x*i,y:-.18,z:30*j},0,0,0,30,2.18,.08,'#666f77','#746652','#cfb991')
   }
  }
- for(let b of blocks)bunker(b)
+ for(let b of blocks)map>=5?dubaiTower(b,gpu?2:1):bunker(b)
  if(!demo){
-  if(gpu)coast(map)
+  if(gpu&&map<5)coast(map)
   kind=0
+  if(map===5)dubaiScenery(gpu?2:1);if(map===6)cqScenery(gpu?2:1)
   if(!map)for(let s of [-1,1])for(let t of [-1,1]){
    palm(136*s,89*t,10);palm(143*s,82*t,14);palm(72*s,137*t,13)
    if(gpu)for(let i=0;i<6;i++){
@@ -368,7 +1336,7 @@ export function render(state,p,ui){
    }else for(let i of [-1,1])box(icon,0,i===1?1:2,0,i===1?.35:1.3,i===1?2.6:.65,.3,col,col,col)
   }
   if(state.mode===2)for(let t of [1,2]){
-   let o=state.players.find(x=>x.id===state.flags[t])||state.drops[t]||base(t)
+   let o=state.players.find(x=>x.id===state.flags[t])||state.drops[t]||base(t,map)
    box(o,0,0,0,.12,8,.12,'white');box(o,1.6,6,0,1.6,2,.1,colors[t],colors[t],colors[t])
   }
   for(let q of state.players)if(!q.dead&&q!==p)car(q,colors[q.team]||'#eb405f',map)
@@ -448,7 +1416,7 @@ export function render(state,p,ui){
  }
  let mx=ui.x,my=ui.y,best=40
  let dx=(mx-X)/F,dy=(Y-my)/F
- let range=dy<-.01?clamp((eye.y-terrain(map,p.x,p.z)-1.2)/(-dy),gap+3,170):125
+ let range=dy<-.01?clamp((eye.y-terrain(map,p.x,p.z)-1.2)/(-dy),gap+3,map>=5?340:170):map>=5?260:125
  let aim={yaw:a+atan2(dx*range,range-gap),pitch:atan2(dy*range+eye.y-p.y,hypot(dx*range,range-gap))}
  for(let q of state.players){
   if(q===p||q.dead||obstruction(eye,q,blocks)<1||obstruction(p,q,blocks)<1)continue
@@ -491,13 +1459,13 @@ export function render(state,p,ui){
  let rx=W-95,ry=H-95
  dot(rx,ry,78,'#061523ce');g.strokeStyle='#b4efeb';g.beginPath();g.arc(rx,ry,78,0,7);g.stroke()
  function radar(q,color,r){
-  let x=q.x-p.x,z=q.z-p.z,k=Math.min(.48,71/(hypot(x,z)||1))
+  let x=q.x-p.x,z=q.z-p.z,k=Math.min(map>=5?.24:.48,71/(hypot(x,z)||1))
   dot(rx+(x*C-z*S)*k,ry-(x*S+z*C)*k,r,color)
  }
  for(let pad of state.pads)if(!pad.wait)radar(pad,pad.boost?'orange':'#69ffad',2)
  if(state.mode===2)for(let t of [1,2]){
-  radar(base(t),colors[t],7)
-  radar(state.players.find(q=>q.id===state.flags[t])||state.drops[t]||base(t),'white',3)
+  radar(base(t,map),colors[t],7)
+  radar(state.players.find(q=>q.id===state.flags[t])||state.drops[t]||base(t,map),'white',3)
  }
  for(let q of state.players)if(!q.dead)radar(q,q===p?'white':colors[q.team]||'#ff4c50',4)
  polygon([[rx,ry-9],[rx-4,ry],[rx+4,ry]],'white')
@@ -513,7 +1481,7 @@ export function render(state,p,ui){
  }
  label('M  '+items[p.item]+' '+(p.mine?Math.ceil(p.mine)+'s':'✓'),24,H-127,13,'#ffc487','left')
  if(!ui.tab&&!state.end){
-  let tags=[ui.flight?'FLIGHT LOCK':p.air?'AIR':'',p.y>=46.5&&p.air?'CEILING':'',ui.scope?'ZOOM':'',p.shield?'SHIELD':'',p.boost?'BOOST':'',p.drone?'SUPPORT':'',state.flags.includes(p.id)?'FLAG • RETURN HOME':''].filter(Boolean).join('   ')
+  let tags=[ui.flight?'FLIGHT LOCK':p.air?'AIR':'',p.y>=ceiling(map)-1.5&&p.air?'CEILING':'',ui.scope?'ZOOM':'',p.shield?'SHIELD':'',p.boost?'BOOST':'',p.drone?'SUPPORT':'',state.flags.includes(p.id)?'FLAG • RETURN HOME':''].filter(Boolean).join('   ')
   if(tags){rect(mid-170,74,340,22,'#061523b8');label(tags,mid,90,15,'#fff')}
  }
  if(p.dead)label((p.bail?'BAILED OUT • REDEPLOY  ':'RESPAWN  ')+Math.ceil(p.dead),mid,H*.4,30)

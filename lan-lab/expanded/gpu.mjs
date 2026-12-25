@@ -85,7 +85,7 @@ export function initGPU(hud){
  c.id='world';c.style.pointerEvents='none';hud.before(c)
  const uniforms=new Map()
  function uniformsFor(p){
-  if(!uniforms.has(p))uniforms.set(p,Object.fromEntries('stage pass quality lens eye size yaw tick detail depthMap mirrorMap scene cars walls wallCount count'.split(' ').map(s=>[s,g.getUniformLocation(p,s)])))
+  if(!uniforms.has(p))uniforms.set(p,Object.fromEntries('stage pass quality mapId lens eye size yaw tick detail depthMap mirrorMap scene cars walls wallCount count'.split(' ').map(s=>[s,g.getUniformLocation(p,s)])))
   return uniforms.get(p)
  }
  return {
@@ -146,15 +146,15 @@ export function initGPU(hud){
    function draw(p,pass){
     g.useProgram(p)
     const u=uniformsFor(p)
-    g.uniform1i(u.pass,pass);g.uniform1i(u.stage,stage);g.uniform1i(u.quality,quality)
+    g.uniform1i(u.pass,pass);g.uniform1i(u.stage,stage);g.uniform1i(u.quality,quality);g.uniform1i(u.mapId,map)
     g.uniform4f(u.lens,2*F/W,2*F/H,2*X/W-1,1-2*Y/H);g.uniform2f(u.yaw,C,S)
     g.uniform2f(u.size,w,h);g.uniform3f(u.eye,eye.x,eye.y,eye.z)
     g.uniform1f(u.tick,(ui.stamp??performance.now())*.001)
     if(p===geo){
      g.uniform1i(u.detail,0);g.uniform1i(u.depthMap,1);g.uniform1i(u.mirrorMap,2)
-     g.uniform1i(u.count,cars.length);g.uniform1i(u.wallCount,blocks.length)
+     g.uniform1i(u.count,cars.length);g.uniform1i(u.wallCount,Math.min(20,blocks.length))
      if(cars.length)g.uniform4fv(u.cars,cars.flatMap(x=>[x.x,x.y,x.z,0]))
-     g.uniform4fv(u.walls,blocks.flatMap(x=>[x.x,x.z,x.w,x.d]))
+     g.uniform4fv(u.walls,blocks.slice(0,20).flatMap(x=>[x.x,x.z,x.w,x.d]))
      g.enable(g.DEPTH_TEST);g.drawArrays(g.TRIANGLES,0,vertices)
      if(pass===0&&vents.length){
       g.depthMask(false);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE)
@@ -170,7 +170,7 @@ export function initGPU(hud){
     shadow??=target(2048,2048,true)
     begin(shadow);draw(geo,1);bind(1,shadow.tex)
    }
-   if(quality===2&&stage>=10&&map===3){
+   if(quality===2&&stage>=10&&(map===3||map>=5)){
     begin(reflection);draw(geo,2);bind(2,reflection.tex)
    }
    begin(scene);draw(quad,3);draw(geo,0)

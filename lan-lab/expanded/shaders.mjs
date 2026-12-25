@@ -5,11 +5,11 @@ precision highp int;
 uniform vec3 eye;
 uniform vec4 lens; // horizontal and vertical scale, then principal point
 uniform vec2 yaw, size;
-uniform int pass,stage,quality;
+uniform int pass,stage,quality,mapId;
 uniform float tick;
 const vec3 sun=normalize(vec3(-.58,1.,.38));
 vec3 lightSpace(vec3 p){
- return vec3(p.x+.58*p.y,p.z-.38*p.y,-p.y*4.+120.)/208.;
+ return vec3(p.x+.58*p.y,p.z-.38*p.y,-p.y*4.+120.)/(mapId>=5?460.:208.);
 }
 `
 export const vertex=common+`
@@ -67,7 +67,7 @@ float ambient(vec3 p){
  return 1.-occ;
 }
 vec3 fog(vec3 c,vec3 ray,float range){
- float optical=.00085*range;
+ float optical=(mapId==6?.0016:.00085)*range; // Chongqing river mist
  if(quality==2&&pass==0){
   // Integrate a height-varying particulate medium in the first 200 metres.
   for(int i=0;i<5;i++){
@@ -76,7 +76,10 @@ vec3 fog(vec3 c,vec3 ray,float range){
    optical+=.00082*range*dust*exp(-max(0.,p.y)*.105);
   }
  }
- return mix(c,vec3(.47,.63,.78)+vec3(.51,.32,.13)*pow(max(dot(ray,sun),0.),8.),1.-exp(-min(.83,optical)));
+ vec3 haze=mapId==6?vec3(.22,.34,.44)+vec3(.55,.2,.3)*pow(max(dot(ray,sun),0.),6.)
+   :mapId==5?vec3(.3,.16,.42)+vec3(.6,.28,.12)*pow(max(dot(ray,sun),0.),6.)
+   :vec3(.47,.63,.78)+vec3(.51,.32,.13)*pow(max(dot(ray,sun),0.),8.);
+ return mix(c,haze,1.-exp(-min(.83,optical)));
 }
 void main(){
  if(pass==1){frag=vec4(1);return;}
@@ -105,11 +108,15 @@ void main(){
   vec3 sand=vec3(.49,.265,.103),rock=vec3(.18,.117,.09);
   if(albedo.b>albedo.r){sand=vec3(.52,.61,.64);rock=vec3(.18,.25,.3);}
   if(albedo.g>albedo.r){sand=vec3(.25,.39,.096);rock=vec3(.033,.105,.033);}
-  float road=1.-smoothstep(5.8,6.3,min(abs(uv.x),abs(uv.y-70.))+(grain-.5)*.8);
-  color=mix(mix(rock,sand,smoothstep(.22,.78,field)),vec3(.052,.068,.079),road);
-  if(abs(abs(uv.x)-5.25)<.095&&grain>.28)color=vec3(.83,.57,.21);
-  if(abs(uv.x)<.09&&mod(uv.y,6.)<3.)color=vec3(.79,.73,.6);
-  color*=.48+tex.b*.68+grain*.39;
+  if(mapId>=5){
+   color=albedo*(.72+tex.b*.5+grain*.22);
+  }else{
+   float road=1.-smoothstep(5.8,6.3,min(abs(uv.x),abs(uv.y-70.))+(grain-.5)*.8);
+   color=mix(mix(rock,sand,smoothstep(.22,.78,field)),vec3(.052,.068,.079),road);
+   if(abs(abs(uv.x)-5.25)<.095&&grain>.28)color=vec3(.83,.57,.21);
+   if(abs(uv.x)<.09&&mod(uv.y,6.)<3.)color=vec3(.79,.73,.6);
+   color*=.48+tex.b*.68+grain*.39;
+  }
  }else if(mat==3){
   vec2 seam=abs(fract(uv/vec2(3.,5.))-.5);
   float joint=smoothstep(.476,.495,max(seam.x,seam.y));
@@ -117,6 +124,28 @@ void main(){
   color=mix(color,vec3(.28,.082,.024),rust)*(.74+.44*tex.b);
   ao*=1.-joint*.53;
   if(stage>=3){metal=.43;rough=mix(.38,.95,rust+tex.a*.16);}
+  if(mapId>=5&&abs(n.y)<.7){
+   // Coherent facade grid. Dubai: 3.2 floors / 1.8 columns. Chongqing
+   // (map 6) is finer: 2.9 floors / 1.25 columns with mullions, AC speckle,
+   // balcony shadow lines and warmer varied lit interiors.
+   vec2 cs=mapId==6?vec2(1.25,2.9):vec2(1.8,3.2);
+   vec2 cell=vec2(floor(uv.x/cs.x),floor(world.y/cs.y));
+   vec2 f=vec2(fract(uv.x/cs.x),fract(world.y/cs.y));
+   float pane=step(.16,f.x)*step(f.x,.84)*step(.22,f.y)*step(f.y,.8);
+   float mullion=1.-smoothstep(.0,.05,min(f.x,1.-f.x));
+   float lit=step(.58,fract(sin(dot(cell,vec2(127.1,311.7)))*43758.5453));
+   float warm=fract(sin(dot(cell,vec2(269.5,183.3)))*28001.8);
+   float slab=1.-smoothstep(.0,.07,min(f.y,1.-f.y));
+   float balcony=mapId==6?(1.-smoothstep(.0,.05,abs(f.y-.16)))*step(.5,fract(cell.y*.5)):0.;
+   float ac=mapId==6?step(.78,fract(sin(dot(cell,vec2(419.2,97.7)))*12543.2))*step(f.y,.2)*step(.3,f.x)*step(f.x,.7):0.;
+   color=mix(color,vec3(.012,.05,.08),pane*.82);
+   vec3 neonPane=warm<.3?vec3(.1,.9,1.):warm<.55?vec3(1.,.2,.65):warm<.85?vec3(1.,.62,.28):vec3(.4,1.,.65);
+   color=mix(color,neonPane*(.75+.45*warm),pane*lit*.95);
+   color=mix(color,vec3(.72,.66,.55),slab*.55);
+   color=mix(color,vec3(.16,.18,.22),mullion*.6+balcony*.45);
+   color=mix(color,vec3(.62,.68,.72),ac*.8);
+   rough=mix(rough,.16,pane);metal=mix(metal,.55,pane);
+  }
  }else if(mat==2){
   color=vec3(.012,.18,.23);rough=.17;metal=.23;
   tex=texture(detail,uv*.066+tick*.013);
@@ -179,15 +208,17 @@ void main(){
  if(pass==3){
   vec2 p=(uv*2.-1.-lens.zw)/lens.xy;
   vec3 ray=normalize(vec3(p.x*yaw.x+yaw.y,p.y,yaw.x-p.x*yaw.y));
-  vec3 sky=mix(vec3(.92,1.16,1.35),vec3(.018,.15,.39),smoothstep(-.12,.41,ray.y));
+  vec3 sky=mapId==6?mix(vec3(1.05,.42,.3),vec3(.02,.06,.18),smoothstep(-.04,.5,ray.y))
+   :mapId==5?mix(vec3(1.15,.45,.22),vec3(.03,.04,.2),smoothstep(-.04,.5,ray.y))
+   :mix(vec3(.92,1.16,1.35),vec3(.018,.15,.39),smoothstep(-.12,.41,ray.y));
   if(ray.y>.015&&quality>0){
    vec2 cloud=ray.xz*.115/(ray.y+.04)+tick*.001;
    float f=textureLod(detail,cloud,2.).b*.68+textureLod(detail,cloud*2.4,1.).b*.32;
    sky=mix(sky,vec3(1.4,1.41,1.37),smoothstep(.46,.74,f)*.83);
   }
   float ridge=.079+.04*sin(ray.x*18.)+.026*sin(ray.z*31.)+.012*cos(ray.x*79.)+.005*sin(ray.z*153.);
-  if(ray.y<ridge)sky=vec3(.28,.47,.63)+.07*sin(ray.x*20.);
-  if(ray.y<-.01)sky=vec3(.014,.19,.235);
+  if(ray.y<ridge)sky=mapId==6?vec3(.16,.3,.34)+.05*sin(ray.x*20.):mapId==5?vec3(.55,.36,.3)+.05*sin(ray.x*20.):vec3(.28,.47,.63)+.07*sin(ray.x*20.);
+  if(ray.y<-.01)sky=mapId>=5?vec3(.05,.24,.3):vec3(.014,.19,.235);
   sky+=vec3(1.,.78,.56)*pow(max(dot(ray,normalize(vec3(.42,.22,.91))),0.),96.)*1.21;
   frag=vec4(sky/6.,1.);return;
  }
